@@ -1,0 +1,538 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, replace
+
+from .activity_mapper import match_plan_rows
+from .branch_resolution import (
+    BranchDecision,
+    RACE_SCENARIO,
+    UNKNOWN_SCENARIO,
+    alternative_scenario,
+    choose_plan,
+    detect_scenario,
+)
+from .excel_writer import CellChange, plan_change, result_change
+from .garmin_client import load_cached_activities, load_cached_laps
+from .models import (
+    DEVIATION_MARKER,
+    ActivityMatch,
+    GarminLap,
+    PlanRow,
+    RowKind,
+    TrainingPlan,
+    WorkoutType,
+)
+from .result_formatter import format_result
+from .workout_classifier import classify_workout, extract_planned_km
+
+RACE_TITLE_RE = re.compile(
+    r"\b(?:wettkampf|race|run|jump\s*(?:u\.|and|&)?\s*run|stadtlauf|marathon|"
+    r"halbmarathon|crosslauf|straßenlauf|strassenlauf|rennen|meisterschaft)\b",
+    re.IGNORECASE,
+)
+PLAN_HINT_RE = re.compile(
+    r"\b(?:DL|GA1DL|GA2DL|Gym\.?|Stabi|Kraft|Koordination|Steig\w*|TP|GP|BS|"
+    r"einl\.?|ausl\.?|Intervalle?)\b"
+    r"|\b\d+\s*[x×]\s*\d+(?:[.,]\d+)?\s*m\b",
+    re.IGNORECASE,
+)
+RESULT_SIGNATURE_RE = re.compile(
+    r"(?:"
+    r"\b\d+(?:[.,]\d+)?\s*km\s*[·–]\s*\d{1,2}:\d{2}/km"
+    r"|\bRad:\s*\d+(?:[.,]\d+)?\s*km\s*[·–]\s*\d{1,2}:\d{2}"
+    r"|^\s*EL:\s*\d"
+    r"|^\s*\d+\s*[x×]\s*\d+\s*:\s*\d"
+    r"|^\s*\d+(?:[.,]\d+)?\s*:\s*\d{1,2}:\d{2}"
+    r")",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+@dataclass
+class FillPlan:
+    changes: list[CellChange]
+    decisions: list[BranchDecision]
+    matches: dict[int, ActivityMatch]
+    activity_count: int
+
+
+def _is_race(row: PlanRow) -> bool:
+    return WorkoutType.RACE in row.workout_types
+
+
+def _existing_note(value: str | None) -> str | None:
+    if not value:
+        return None
+    for line in str(value).splitlines():
+        stripped = line.strip()
+        if stripped.casefold().startswith("notiz:"):
+            note = stripped[len("notiz:") :].strip()
+            return note or None
+    return None
+
+
+def _note_for_row(
+    row: PlanRow, notes: dict[int, str | None] | None
+) -> str | None:
+    if notes is not None and row.row in notes:
+        return notes[row.row]
+    return row.manual_note or _existing_note(row.result)
+
+
+def _note_only_change(
+    row: PlanRow, note: str | None, *, clear: bool = False
+) -> CellChange | None:
+    current = (row.result or "").strip()
+    existing_note = row.manual_note or _existing_note(current)
+    if not clear and (not note or not note.strip()):
+        return None
+    if existing_note:
+        if current == existing_note:
+            current = ""
+        elif current.endswith(f"\n{existing_note}"):
+            current = current[: -(len(existing_note) + 1)].strip()
+        else:
+            lines = []
+            for line in current.splitlines():
+                stripped = line.strip()
+                if (
+                    stripped.casefold().startswith("notiz:")
+                    and stripped[len("notiz:") :].strip() == existing_note
+                ):
+                    continue
+                lines.append(line)
+            current = "\n".join(lines).strip()
+    if clear:
+        if not existing_note:
+            return None
+        new = current
+        italic_note = None
+    else:
+        text = (note or "").strip()
+        if existing_note == text:
+            return None
+        new = f"{current}\n{text}" if current else text
+        italic_note = text
+    if new == (row.result or "").strip():
+        return None
+    return CellChange(
+        row.row,
+        "D",
+        row.result,
+        new,
+        "manual-note",
+        italic_note=italic_note,
+        bold_ranges=_result_bold_ranges(row, new),
+        italic_ranges=_result_italic_ranges(new),
+    )
+
+
+def _result_bold_ranges(
+    row: PlanRow, value: str
+) -> tuple[tuple[int, int], ...]:
+    if WorkoutType.RACE in row.workout_types:
+        label = next(
+            (line.strip() for line in (row.plan or "").splitlines() if line.strip()),
+            None,
+        )
+        if label and value.startswith(f"{label} · "):
+            start = len(label) + 3
+            end = value.find("\n", start)
+            return ((start, len(value) if end < 0 else end),)
+        return ()
+
+    if WorkoutType.INTERVALS not in row.workout_types:
+        return ()
+
+    ranges: list[tuple[int, int]] = []
+    offset = 0
+    for line in value.splitlines(keepends=True):
+        content = line.rstrip("\r\n")
+        if (
+            re.match(r"^\d+\s*[x×]\s*(?:\(|\d)", content)
+            or re.match(r"^\d+(?:[.,]\d+)?\s*:\s*\d{1,2}:\d{2}\b", content)
+            or content.startswith("HF ")
+        ):
+            ranges.append((offset, offset + len(content)))
+        offset += len(line)
+    return tuple(ranges)
+
+
+def _result_italic_ranges(value: str) -> tuple[tuple[int, int], ...]:
+    if value == DEVIATION_MARKER or value.startswith(f"{DEVIATION_MARKER}\n"):
+        return ((0, len(DEVIATION_MARKER)),)
+    return ()
+
+
+def _plan_from_result(row: PlanRow) -> str | None:
+    value = (row.result or "").strip()
+    if not value or is_race_label_only(row):
+        return None
+
+    note = row.manual_note or _existing_note(value)
+    lines = []
+    for line in value.splitlines():
+        stripped = line.strip()
+        if note and stripped == note:
+            continue
+        if stripped.casefold().startswith("notiz:"):
+            continue
+        lines.append(line)
+    content = "\n".join(lines).strip()
+    if content.casefold().startswith(DEVIATION_MARKER.casefold()):
+        content = content[len(DEVIATION_MARKER) :].lstrip(" :\n")
+    if RESULT_SIGNATURE_RE.search(content) or not PLAN_HINT_RE.search(content):
+        return None
+
+    workout_types = classify_workout(content)
+    planned_workouts = {
+        WorkoutType.RACE,
+        WorkoutType.LONG_RUN,
+        WorkoutType.INTERVALS,
+        WorkoutType.DEVELOPMENT_RUN,
+        WorkoutType.EASY_RUN,
+        WorkoutType.BIKE,
+        WorkoutType.STRENGTH,
+    }
+    if not planned_workouts.intersection(workout_types):
+        return None
+    return content
+
+
+def _format_existing_interval_result(
+    row: PlanRow, note: str | None
+) -> CellChange | None:
+    if not row.result or WorkoutType.INTERVALS not in row.workout_types:
+        return None
+
+    bold_ranges = _result_bold_ranges(row, row.result)
+    if not bold_ranges:
+        return None
+    italic_ranges = _result_italic_ranges(row.result)
+    if (
+        not row.result_base_bold
+        and row.result_bold_ranges == bold_ranges
+        and all(item in row.result_italic_ranges for item in italic_ranges)
+    ):
+        return None
+
+    return result_change(
+        row.row,
+        row.result,
+        row.content_kind,
+        row.result,
+        italic_note=note,
+        bold_ranges=bold_ranges,
+        italic_ranges=italic_ranges,
+        format_only=True,
+    )
+
+
+def is_race_label_only(row: PlanRow) -> bool:
+    if not row.result:
+        return False
+    normalize = lambda value: " ".join(value.split()).casefold()
+    result = normalize(row.result)
+
+    plan_label = next(
+        (line.strip() for line in (row.plan or "").splitlines() if line.strip()),
+        None,
+    )
+    if _is_race(row) and plan_label and result == normalize(plan_label):
+        return True
+
+    # Event titles are sometimes entered directly in D, even when column C
+    # contains no race workout. Recognize standalone titles, not result lines.
+    if "\n" in row.result or " · " in row.result:
+        return False
+    if re.search(r"\bHF\b|\d{1,2}:\d{2}|/km", row.result, re.IGNORECASE):
+        return False
+    if re.match(r"^\s*(?:kein|keine|nicht|abgesagt|notiz)\b", row.result, re.IGNORECASE):
+        return False
+    return bool(RACE_TITLE_RE.search(row.result))
+
+
+def _is_completed_race_title(row: PlanRow, match: ActivityMatch) -> bool:
+    if not is_race_label_only(row) or match.activity is None:
+        return False
+    if _is_race(row) or match.alternatives:
+        return True
+
+    title_words = [
+        word.casefold()
+        for word in re.findall(r"[^\W_]+", row.result or "", re.UNICODE)
+        if len(word) >= 5
+        and word.casefold()
+        not in {
+            "wettkampf",
+            "geländelauf",
+            "gelandelauf",
+            "stadtlauf",
+            "halbmarathon",
+            "crosslauf",
+            "meisterschaft",
+        }
+    ]
+    activity_words = [
+        word.casefold()
+        for word in re.findall(r"[^\W_]+", match.activity.name or "", re.UNICODE)
+    ]
+    return any(
+        title.startswith(activity) or activity.startswith(title)
+        for title in title_words
+        for activity in activity_words
+        if min(len(title), len(activity)) >= 5
+    )
+
+
+def _rebuild_empty_result(row: PlanRow, note: str | None) -> CellChange | None:
+    note_text = note.strip() if note and note.strip() else None
+    if row.result == note_text:
+        return None
+    return CellChange(
+        row.row,
+        "D",
+        row.result,
+        note_text,
+        "manual-note" if note_text else "clear",
+        italic_note=note_text,
+    )
+
+
+def _laps_for(match: ActivityMatch, cache_dir) -> list[GarminLap]:
+    if match.activity is None:
+        return []
+    return load_cached_laps(match.activity.activity_id, cache_dir)
+
+
+def _laps_by_activity(match: ActivityMatch, cache_dir) -> dict[str, list[GarminLap]]:
+    activity_ids = []
+    if match.activity is not None:
+        activity_ids.append(match.activity.activity_id)
+    activity_ids.extend(
+        activity.activity_id for activity in match.alternatives if activity.activity_id
+    )
+    return {
+        activity_id: load_cached_laps(activity_id, cache_dir)
+        for activity_id in dict.fromkeys(activity_ids)
+        if activity_id
+    }
+
+
+def build_fill_plan(
+    plan: TrainingPlan,
+    *,
+    cache_dir,
+    scenario_override: str | None = None,
+    notes: dict[int, str | None] | None = None,
+) -> FillPlan:
+    start = min(
+        (row.date.date() for row in plan.rows if row.date and row.kind == RowKind.DAY),
+        default=None,
+    )
+    end = max(
+        (row.date.date() for row in plan.rows if row.date and row.kind == RowKind.DAY),
+        default=None,
+    )
+    if start is None or end is None:
+        raise ValueError("No dated rows found for this plan")
+
+    activities, _cache_path = load_cached_activities(start, end, cache_dir)
+    matches = match_plan_rows(plan.rows, activities)
+
+    changes: list[CellChange] = []
+    decisions: list[BranchDecision] = []
+    branch_rows: set[int] = set()
+    scenarios_by_week: dict[int | None, str] = {}
+    conditional_scenarios_by_week: dict[int | None, set[str]] = {}
+
+    for branch in plan.branches:
+        rows = [
+            row for row in plan.rows if row.branch_group == branch.id
+        ]
+        branch_rows.update(row.row for row in rows)
+        conditional_scenarios = {
+            alternative
+            for row in rows
+            if (alternative := alternative_scenario(row.branch_hint))
+            != UNKNOWN_SCENARIO
+        }
+        conditional_scenarios_by_week[branch.week_number] = conditional_scenarios
+        scenario_rows = [
+            row for row in plan.rows if row.week_number == branch.week_number
+        ]
+
+        if scenario_override:
+            scenario, source = scenario_override, "flag"
+        else:
+            scenario, source = detect_scenario(scenario_rows, matches)
+        scenarios_by_week[branch.week_number] = scenario
+
+        decisions.append(
+            BranchDecision(
+                group_id=branch.id,
+                week_number=branch.week_number,
+                scenario=scenario,
+                source=source,
+                evidence=branch.evidence,
+            )
+        )
+
+        for row in rows:
+            note = _note_for_row(row, notes)
+            clear_note = (
+                notes is not None
+                and row.row in notes
+                and notes[row.row] is None
+            )
+            proposed_plan, _used_alternative = choose_plan(row, scenario)
+            change = plan_change(row.row, row.plan, proposed_plan)
+            if change:
+                changes.append(change)
+            result_row = replace(
+                row,
+                plan=proposed_plan,
+                workout_types=classify_workout(proposed_plan),
+                planned_km=extract_planned_km(proposed_plan),
+            )
+
+            match = matches.get(row.row)
+            if match is None or match.activity is None:
+                empty_result = _rebuild_empty_result(row, note)
+                if empty_result:
+                    changes.append(empty_result)
+                continue
+
+            proposed_result = format_result(
+                result_row,
+                match,
+                laps=_laps_for(match, cache_dir),
+                laps_by_id=_laps_by_activity(match, cache_dir),
+                notes=note,
+                resolve_branch=True,
+            )
+            bold_ranges = _result_bold_ranges(result_row, proposed_result)
+            italic_ranges = _result_italic_ranges(proposed_result)
+            change = result_change(
+                row.row,
+                row.result,
+                row.content_kind,
+                proposed_result,
+                force=True,
+                is_branch=True,
+                italic_note=note,
+                bold_ranges=bold_ranges,
+                italic_ranges=italic_ranges,
+                format_only=(
+                    row.result == proposed_result
+                    and (
+                        row.result_base_bold
+                        or row.result_bold_ranges != bold_ranges
+                        or any(
+                            item not in row.result_italic_ranges
+                            for item in italic_ranges
+                        )
+                    )
+                ),
+            )
+            if change is None:
+                change = _format_existing_interval_result(result_row, note)
+            if change is None:
+                change = _note_only_change(row, note, clear=clear_note)
+            if change:
+                changes.append(change)
+
+    for row in plan.rows:
+        if row.kind != RowKind.DAY or row.row in branch_rows:
+            continue
+        match = matches.get(row.row)
+        if (
+            not (row.plan or "").strip()
+            and row.workout_types == [WorkoutType.UNKNOWN]
+            and (match is None or match.activity is None)
+            and not row.result
+        ):
+            continue
+        note = _note_for_row(row, notes)
+        clear_note = (
+            notes is not None
+            and row.row in notes
+            and notes[row.row] is None
+        )
+        transferred_plan = _plan_from_result(row)
+        applicable_scenarios = conditional_scenarios_by_week.get(
+            row.week_number, set()
+        )
+        if scenarios_by_week.get(row.week_number) not in applicable_scenarios:
+            transferred_plan = None
+        result_row = row
+        if transferred_plan:
+            change = plan_change(row.row, row.plan, transferred_plan)
+            if change:
+                changes.append(change)
+            result_row = replace(
+                row,
+                plan=transferred_plan,
+                workout_types=classify_workout(transferred_plan),
+                planned_km=extract_planned_km(transferred_plan),
+            )
+        if match is None or match.activity is None:
+            empty_result = _rebuild_empty_result(row, note)
+            if empty_result:
+                changes.append(empty_result)
+            continue
+
+        race_title = row.result if _is_completed_race_title(row, match) else None
+        if race_title:
+            change = plan_change(row.row, row.plan, race_title)
+            if change:
+                changes.append(change)
+            result_row = replace(
+                result_row,
+                plan=race_title,
+                workout_types=[WorkoutType.RACE],
+            )
+
+        proposed_result = format_result(
+            result_row,
+            match,
+            laps=_laps_for(match, cache_dir),
+            laps_by_id=_laps_by_activity(match, cache_dir),
+            notes=note,
+        )
+        bold_ranges = _result_bold_ranges(result_row, proposed_result)
+        italic_ranges = _result_italic_ranges(proposed_result)
+        change = result_change(
+            row.row,
+            row.result,
+            row.content_kind,
+            proposed_result,
+            force=True,
+            italic_note=note,
+            bold_ranges=bold_ranges,
+            italic_ranges=italic_ranges,
+            format_only=(
+                row.result == proposed_result
+                and (
+                    row.result_base_bold
+                    or row.result_bold_ranges != bold_ranges
+                    or any(
+                        item not in row.result_italic_ranges
+                        for item in italic_ranges
+                    )
+                    )
+                ),
+        )
+        if change is None:
+            change = _format_existing_interval_result(result_row, note)
+        if change is None:
+            change = _note_only_change(row, note, clear=clear_note)
+        if change:
+            changes.append(change)
+
+    return FillPlan(
+        changes=changes,
+        decisions=decisions,
+        matches=matches,
+        activity_count=len(activities),
+    )

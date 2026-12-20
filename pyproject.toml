@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "garmin-ssf"
+version = "0.1.0"
+description = "Fill SSF training plans with Garmin Connect results"
+requires-python = ">=3.12"
+dependencies = [
+    "openpyxl>=3.1",
+    "garminconnect>=0.3",
+    "curl_cffi>=0.13",
+]
+
+[project.scripts]
+garmin-ssf = "garmin_ssf.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

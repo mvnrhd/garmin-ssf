@@ -1,0 +1,11 @@
+.venv/
+.garmin/
+__pycache__/
+*.py[cod]
+*.egg-info/
+output/
+.env
+garmin_tokens.json
+oauth1_token.json
+oauth2_token.json
+samples/
