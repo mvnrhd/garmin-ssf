@@ -91,6 +91,7 @@ class GarminLap:
     max_hr: float | None
     avg_speed_mps: float | None
     avg_pace_sec_per_km: float | None
+    avg_power_w: float | None = None
 
 
 @dataclass

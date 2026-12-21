@@ -88,7 +88,7 @@ Die Validierung deckt Excel-Parsing, Plan-Erkennung und Garmin-Ergebnisse ab:
 - Tabellenblätter, Tageszeilen und Kalenderwochen werden erkannt.
 - Alle D-Zellen sind klassifiziert (`result`, `alternative`, `note`, `empty`).
 - Wettkampf-Alternativen wie `Wenn Dortmund` werden anhand passender Garmin-Aktivitäten aufgelöst.
-- 119 Unit-Tests laufen grün.
+- 120 Unit-Tests laufen grün.
 - `fill` wurde mit lokalen Excel-Dateien und echten Garmin-Cache-Daten validiert.
 
 ## Installation

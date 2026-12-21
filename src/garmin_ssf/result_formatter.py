@@ -70,7 +70,41 @@ def _hr_range(values: list[float | None]) -> str | None:
     return f"HF {low}" if low == high else f"HF {low}–{high}"
 
 
-def _format_activity(activity: GarminActivity, workouts: list[WorkoutType]) -> str:
+def _average_power_w(
+    activity: GarminActivity, laps: list[GarminLap]
+) -> int | None:
+    power = activity.raw.get("averagePower")
+    if power is None:
+        power = activity.raw.get("avgPower")
+    try:
+        average = float(power) if power is not None else None
+    except (TypeError, ValueError):
+        average = None
+    if average is not None and average > 0:
+        return int(round(average))
+
+    power_laps = [
+        lap
+        for lap in laps
+        if lap.avg_power_w is not None
+        and lap.duration_seconds is not None
+        and lap.duration_seconds > 0
+    ]
+    duration = sum(lap.duration_seconds or 0 for lap in power_laps)
+    if duration <= 0:
+        return None
+    average = sum(
+        (lap.avg_power_w or 0) * (lap.duration_seconds or 0)
+        for lap in power_laps
+    ) / duration
+    return int(round(average)) if average > 0 else None
+
+
+def _format_activity(
+    activity: GarminActivity,
+    workouts: list[WorkoutType],
+    laps: list[GarminLap] | None = None,
+) -> str:
     family = activity_family(activity)
     duration = format_duration(activity.duration_seconds)
     heart = _hr(activity.avg_hr)
@@ -85,6 +119,9 @@ def _format_activity(activity: GarminActivity, workouts: list[WorkoutType]) -> s
             parts.append(f"Rad {distance} km" if activity.distance_km is not None else "Rad")
         if duration != "-":
             parts.append(duration)
+        power = _average_power_w(activity, laps or [])
+        if power is not None:
+            parts.append(f"Ø {power} W")
         if heart:
             parts.append(f"HF {heart}")
         return " · ".join(parts)
@@ -531,7 +568,8 @@ def format_result(
             interval_lines, used_activity_ids = interval_result
             lines = list(interval_lines)
             lines.extend(
-                f"Weitere Garmin-Aktivität: {_format_activity(activity, row.workout_types)}"
+                "Weitere Garmin-Aktivität: "
+                f"{_format_activity(activity, row.workout_types, lap_map.get(activity.activity_id, []))}"
                 for activity in activities
                 if activity.activity_id not in used_activity_ids
             )
@@ -541,7 +579,14 @@ def format_result(
                 lines.append(notes.strip())
             return "\n".join(lines)
 
-    lines = [_format_activity(activity, row.workout_types) for activity in activities]
+    lines = [
+        _format_activity(
+            activity,
+            row.workout_types,
+            lap_map.get(activity.activity_id, []),
+        )
+        for activity in activities
+    ]
 
     if WorkoutType.RACE in row.workout_types and row.plan:
         label = next(

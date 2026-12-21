@@ -163,6 +163,7 @@ class GarminClientTests(unittest.TestCase):
                     "duration": 101,
                     "averageHR": 144,
                     "averageSpeed": 4.95,
+                    "averagePower": 218.5,
                 }
             ]
         }
@@ -174,6 +175,7 @@ class GarminClientTests(unittest.TestCase):
         self.assertEqual(laps[0].distance_m, 500)
         self.assertEqual(laps[0].avg_hr, 144)
         self.assertAlmostEqual(laps[0].avg_pace_sec_per_km, 1000 / 4.95, places=2)
+        self.assertEqual(laps[0].avg_power_w, 218.5)
 
     def test_fetch_activity_laps_uses_cache_and_refresh(self):
         with tempfile.TemporaryDirectory() as directory:

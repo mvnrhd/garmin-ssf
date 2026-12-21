@@ -349,6 +349,9 @@ def parse_laps(raw: Any) -> list[GarminLap]:
             or _number(item.get("movingDuration"))
         )
         speed = _number(item.get("averageSpeed"))
+        avg_power = _number(item.get("averagePower"))
+        if avg_power is None:
+            avg_power = _number(item.get("avgPower"))
         pace = None
         if speed and speed > 0:
             pace = 1000 / speed
@@ -369,6 +372,7 @@ def parse_laps(raw: Any) -> list[GarminLap]:
                 max_hr=_number(item.get("maxHR")),
                 avg_speed_mps=speed,
                 avg_pace_sec_per_km=pace,
+                avg_power_w=avg_power,
             )
         )
     return laps

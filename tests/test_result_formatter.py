@@ -225,13 +225,26 @@ class ResultFormatterTests(unittest.TestCase):
 
     def test_bike_result(self):
         row = PlanRow(row=4, workout_types=[WorkoutType.BIKE])
+        activity = make_activity(distance_km=42.5, activity_type="cycling")
+        activity.raw["averagePower"] = 187.4
 
-        result = format_result(
-            row, make_match(make_activity(distance_km=42.5, activity_type="cycling"))
-        )
+        result = format_result(row, make_match(activity))
 
         self.assertTrue(result.startswith("Rad 42,50 km"))
+        self.assertIn("Ø 187 W", result)
         self.assertIn("HF 139", result)
+
+    def test_bike_result_averages_lap_power_when_summary_is_missing(self):
+        row = PlanRow(row=4, workout_types=[WorkoutType.BIKE])
+        activity = make_activity(distance_km=42.5, activity_type="cycling")
+        laps = [
+            GarminLap(1, 20000, 600, 139, 158, 4.0, 250, 100),
+            GarminLap(2, 22500, 1200, 145, 165, 4.0, 250, 200),
+        ]
+
+        result = format_result(row, make_match(activity), laps=laps)
+
+        self.assertIn("Ø 167 W", result)
 
     def test_unknown_activity_keeps_its_name_and_duration(self):
         row = PlanRow(row=4, workout_types=[WorkoutType.UNKNOWN])
