@@ -405,6 +405,55 @@ class ResultFormatterTests(unittest.TestCase):
         self.assertIn("HF 140–150", result)
         self.assertIn("AL: 1,64 km", result)
 
+    def test_time_based_interval_session_uses_effort_lap_paces(self):
+        row = PlanRow(
+            row=5,
+            workout_types=[WorkoutType.INTERVALS, WorkoutType.EASY_RUN],
+            plan=(
+                "3km einl.\n"
+                "4x80m Steig.\n"
+                "Min-Läufe: 6x5min 2:30min TP (P = leicht unter DL-Tempo)\n"
+                "3km ausl."
+            ),
+        )
+        warmup = make_activity(distance_km=2.07)
+        warmup.activity_id = "warmup"
+        intervals = make_activity(distance_km=10.37)
+        intervals.activity_id = "intervals"
+        cooldown = make_activity(distance_km=0.99)
+        cooldown.activity_id = "cooldown"
+        laps = [
+            GarminLap(1, 1300.8, 301.269, 138, 149, 4.318, 231.59),
+            GarminLap(2, 445.26, 150.329, 148, 157, 2.963, 337.61),
+            GarminLap(3, 1324.5, 300.1, 150, 158, 4.415, 226.55),
+            GarminLap(4, 480.1, 150.6, 152, 163, 3.188, 313.68),
+            GarminLap(5, 1307.0, 300.0, 155, 163, 4.357, 229.52),
+            GarminLap(6, 485.2, 150.7, 160, 168, 3.218, 310.66),
+            GarminLap(7, 1338.5, 300.1, 160, 169, 4.460, 224.22),
+            GarminLap(8, 475.9, 150.5, 167, 174, 3.162, 316.36),
+            GarminLap(9, 1343.2, 300.4, 170, 175, 4.471, 223.61),
+            GarminLap(10, 478.6, 150.5, 172, 178, 3.180, 314.37),
+            GarminLap(11, 1375.4, 300.7, 171, 177, 4.574, 218.63),
+            GarminLap(12, 16.2, 3.5, 176, 176, 4.635, 215.84),
+        ]
+        match = make_match(warmup, alternatives=[intervals, cooldown])
+
+        result = format_result(
+            row,
+            match,
+            laps_by_id={"intervals": laps},
+        )
+
+        self.assertIn("EL: 2,07 km", result)
+        self.assertIn(
+            "Min-Läufe (min/km): 3:52, :47, :50, :44, :44, :39",
+            result,
+        )
+        self.assertIn("HF 138–171", result)
+        self.assertIn("AL: 0,99 km", result)
+        self.assertNotIn("1x5:", result)
+        self.assertNotIn("Abweichend vom Plan", result)
+
     def test_interval_session_parses_unparenthesized_400m_and_eil_abbreviation(self):
         row = PlanRow(
             row=5,

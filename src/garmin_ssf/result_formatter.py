@@ -16,7 +16,12 @@ from .models import (
 INTERVAL_BLOCK_RE = re.compile(
     r"(?P<count>\d+)\s*[x×]\s*"
     r"(?:\(\s*(?P<sequence>[^)]*?\d+(?:[.,]\d+)?\s*m[^)]*)\)"
-    r"|(?P<single>\d+(?:[.,]\d+)?\s*m))",
+    r"|(?P<single>\d+(?:[.,]\d+)?\s*m\b))",
+    re.IGNORECASE,
+)
+TIME_INTERVAL_BLOCK_RE = re.compile(
+    r"(?P<count>\d+)\s*[x×]\s*"
+    r"(?P<minutes>\d+(?:[.,]\d+)?)\s*min(?:uten)?\b",
     re.IGNORECASE,
 )
 METER_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*m\b", re.IGNORECASE)
@@ -289,6 +294,23 @@ def _interval_specs(plan: str | None) -> list[tuple[int, list[float]]]:
     ]
 
 
+def _time_interval_specs(plan: str | None) -> list[tuple[int, float]]:
+    if not plan:
+        return []
+    specs: list[tuple[int, float]] = []
+    for line in plan.splitlines():
+        if UNTRACKED_EFFORTS_RE.search(line):
+            continue
+        specs.extend(
+            (
+                int(match.group("count")),
+                float(match.group("minutes").replace(",", ".")) * 60,
+            )
+            for match in TIME_INTERVAL_BLOCK_RE.finditer(line)
+        )
+    return specs
+
+
 def _find_interval_laps(
     laps: list[GarminLap], specs: list[tuple[int, list[float]]]
 ) -> list[GarminLap]:
@@ -314,6 +336,33 @@ def _find_interval_laps(
         target = targets[target_index]
         tolerance = max(80.0, target * 0.25)
         if abs(target - lap.distance_m) <= tolerance:
+            selected.append(lap)
+            target_index += 1
+    return selected
+
+
+def _find_time_interval_laps(
+    laps: list[GarminLap], specs: list[tuple[int, float]]
+) -> list[GarminLap]:
+    targets = [
+        duration
+        for repetitions, duration in specs
+        for _ in range(repetitions)
+    ]
+    selected: list[GarminLap] = []
+    target_index = 0
+    for lap in laps:
+        if target_index >= len(targets):
+            break
+        if (
+            not lap.duration_seconds
+            or not lap.distance_m
+            or not lap.avg_pace_sec_per_km
+            or lap.avg_pace_sec_per_km > MAX_INTERVAL_PACE
+        ):
+            continue
+        target = targets[target_index]
+        if abs(target - lap.duration_seconds) <= max(20.0, target * 0.2):
             selected.append(lap)
             target_index += 1
     return selected
@@ -374,15 +423,19 @@ def _format_interval_session(
     laps_by_id: dict[str, list[GarminLap]],
 ) -> tuple[list[str], set[str]] | None:
     specs = _interval_specs(row.plan)
-    if not specs:
+    time_specs = _time_interval_specs(row.plan)
+    if not specs and not time_specs:
         return None
 
     candidates: list[tuple[int, GarminActivity, list[GarminLap]]] = []
     for activity in activities:
         if activity_family(activity) not in RUN_TYPES:
             continue
-        selected = _find_interval_laps(
-            laps_by_id.get(activity.activity_id, []), specs
+        activity_laps = laps_by_id.get(activity.activity_id, [])
+        selected = (
+            _find_interval_laps(activity_laps, specs)
+            if specs
+            else _find_time_interval_laps(activity_laps, time_specs)
         )
         if selected:
             candidates.append((len(selected), activity, selected))
@@ -392,40 +445,59 @@ def _format_interval_session(
     candidates.sort(key=lambda item: (-item[0], item[1].activity_id))
     _count, interval_activity, selected = candidates[0]
 
-    interval_outputs: list[str] = []
-    offset = 0
-    for repetitions, distances in specs:
-        chunk_size = len(distances)
-        expected = repetitions * chunk_size
-        block = selected[offset : offset + expected]
-        complete_repetitions = len(block) // chunk_size
-        if complete_repetitions:
-            parts = [
-                "/".join(
-                    _seconds_text(lap.duration_seconds)
-                    for lap in block[index : index + chunk_size]
-                )
-                for index in range(0, complete_repetitions * chunk_size, chunk_size)
-            ]
-            distance_label = "/".join(
-                str(int(round(value))) for value in distances
+    if time_specs and not specs:
+        formatted_paces: list[str] = []
+        previous_minutes: int | None = None
+        for lap in selected:
+            pace = lap.avg_pace_sec_per_km
+            if pace is None:
+                continue
+            total_seconds = int(round(pace))
+            minutes, seconds = divmod(total_seconds, 60)
+            formatted_paces.append(
+                f":{seconds:02d}"
+                if previous_minutes == minutes
+                else f"{minutes}:{seconds:02d}"
             )
-            label = (
-                f"{complete_repetitions}x({distance_label})"
-                if chunk_size > 1
-                else (
-                    distance_label
-                    if repetitions == 1 and complete_repetitions == 1
-                    else f"{complete_repetitions}x{distance_label}"
+            previous_minutes = minutes
+        if not formatted_paces:
+            return None
+        lines = [f"Min-Läufe (min/km): {', '.join(formatted_paces)}"]
+    else:
+        interval_outputs: list[str] = []
+        offset = 0
+        for repetitions, distances in specs:
+            chunk_size = len(distances)
+            expected = repetitions * chunk_size
+            block = selected[offset : offset + expected]
+            complete_repetitions = len(block) // chunk_size
+            if complete_repetitions:
+                parts = [
+                    "/".join(
+                        _seconds_text(lap.duration_seconds)
+                        for lap in block[index : index + chunk_size]
+                    )
+                    for index in range(0, complete_repetitions * chunk_size, chunk_size)
+                ]
+                distance_label = "/".join(
+                    str(int(round(value))) for value in distances
                 )
-            )
-            interval_outputs.append(f"{label}: {', '.join(parts)}")
-        offset += len(block)
+                label = (
+                    f"{complete_repetitions}x({distance_label})"
+                    if chunk_size > 1
+                    else (
+                        distance_label
+                        if repetitions == 1 and complete_repetitions == 1
+                        else f"{complete_repetitions}x{distance_label}"
+                    )
+                )
+                interval_outputs.append(f"{label}: {', '.join(parts)}")
+            offset += len(block)
 
-    if not interval_outputs:
-        return None
+        if not interval_outputs:
+            return None
+        lines = [" – ".join(interval_outputs)]
 
-    lines = [" – ".join(interval_outputs)]
     heart_range = _hr_range([lap.avg_hr for lap in selected])
     if heart_range:
         lines.append(heart_range)
@@ -504,14 +576,21 @@ def _has_deviation(
         for activity in run_activities
     )
     interval_specs = _interval_specs(row.plan)
-    if interval_specs:
+    time_interval_specs = _time_interval_specs(row.plan)
+    if interval_specs or time_interval_specs:
         has_detailed_laps = any(
             len(laps_by_id.get(activity.activity_id, [])) > 1
             for activity in run_activities
         )
         matches_planned_intervals = any(
-            _find_interval_laps(
-                laps_by_id.get(activity.activity_id, []), interval_specs
+            (
+                _find_interval_laps(
+                    laps_by_id.get(activity.activity_id, []), interval_specs
+                )
+                if interval_specs
+                else _find_time_interval_laps(
+                    laps_by_id.get(activity.activity_id, []), time_interval_specs
+                )
             )
             for activity in run_activities
         )
