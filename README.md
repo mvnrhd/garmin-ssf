@@ -1,14 +1,14 @@
 # garmin-ssf
 
-Tool zum Ausfüllen der SSF-Trainingspläne mit Ergebnissen aus Garmin Connect.
+Tool for filling SSF training plans with results from Garmin Connect.
 
-## Schnellstart: Trainingsplan ausfüllen
+## Quick start: Fill a training plan
 
-Du brauchst einen Computer mit Windows, macOS oder Linux, Python 3.12 oder neuer, ein Garmin-Connect-Konto und deinen Trainingsplan als Excel-Datei (`.xlsx`). Falls Python noch nicht installiert ist, lade es von [python.org](https://www.python.org/downloads/) herunter. Unter Windows achte beim Installieren darauf, **Add Python to PATH** auszuwählen.
+You need a computer running Windows, macOS, or Linux, Python 3.12 or newer, a Garmin Connect account, and your training plan as an Excel file (`.xlsx`). If Python is not installed yet, download it from [python.org](https://www.python.org/downloads/). On Windows, make sure to select **Add Python to PATH** during installation.
 
-### 1. Projekt einmalig einrichten
+### 1. Set up the project once
 
-Öffne ein Terminal im Projektordner. Führe die Befehle für dein Betriebssystem aus. Das richtet eine eigene Python-Umgebung für dieses Projekt ein:
+Open a terminal in the project directory. Run the commands for your operating system. This creates a dedicated Python environment for this project:
 
 **Windows (PowerShell):**
 
@@ -17,85 +17,85 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
 ```
 
-**macOS oder Linux:**
+**macOS or Linux:**
 
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -e .
 ```
 
-### 2. Erst prüfen, dann ausfüllen
+### 2. Review first, then fill
 
-Ersetze den Beispielpfad durch den Speicherort deiner Excel-Datei und `27` durch die Kalenderwoche, die du bearbeiten möchtest. Verwende den passenden Befehl für dein Betriebssystem:
-
-**Windows (PowerShell):**
-
-```powershell
-.\.venv\Scripts\python.exe -m garmin_ssf fill "C:\Users\Name\Documents\Trainingsplan.xlsx" --week 27 --dry-run
-```
-
-**macOS oder Linux:**
-
-```bash
-.venv/bin/python -m garmin_ssf fill "$HOME/Documents/Trainingsplan.xlsx" --week 27 --dry-run
-```
-
-`--dry-run` zeigt die geplanten Änderungen, ohne die Excel-Datei zu verändern. Wenn Garmin-Daten heruntergeladen werden müssen, fragt das Programm bei Bedarf nach deinen Garmin-Zugangsdaten und gegebenenfalls einem MFA-Code. Folge auch eventuellen Fragen zu Notizen im Trainingsplan. Ein separater `login`-Befehl ist für diesen Ablauf nicht nötig.
-
-Prüfe die angezeigten Änderungen. Wenn sie stimmen, führe denselben Befehl ohne `--dry-run` aus:
+Replace the example path with the location of your Excel file and `27` with the calendar week you want to process. Use the command for your operating system:
 
 **Windows (PowerShell):**
 
 ```powershell
-.\.venv\Scripts\python.exe -m garmin_ssf fill "C:\Users\Name\Documents\Trainingsplan.xlsx" --week 27
+.\.venv\Scripts\python.exe -m garmin_ssf fill "C:\Users\Name\Documents\Training-plan.xlsx" --week 27 --dry-run
 ```
 
-**macOS oder Linux:**
+**macOS or Linux:**
 
 ```bash
-.venv/bin/python -m garmin_ssf fill "$HOME/Documents/Trainingsplan.xlsx" --week 27
+.venv/bin/python -m garmin_ssf fill "$HOME/Documents/Training-plan.xlsx" --week 27 --dry-run
 ```
 
-Die ausgewählte Woche wird in der Excel-Datei aktualisiert. Vor dem Schreiben erstellt das Programm automatisch eine Sicherungskopie. Wenn die Originaldatei unverändert bleiben soll, gib stattdessen einen Ausgabeort an:
+`--dry-run` shows the proposed changes without modifying the Excel file. If Garmin data needs to be downloaded, the program will ask for your Garmin credentials and, if required, an MFA code. Answer any prompts about training-plan notes as well. You do not need to run a separate `login` command for this workflow.
+
+Review the proposed changes. If they look correct, run the same command without `--dry-run`:
 
 **Windows (PowerShell):**
 
 ```powershell
-.\.venv\Scripts\python.exe -m garmin_ssf fill "C:\Users\Name\Documents\Trainingsplan.xlsx" --week 27 --output "C:\Users\Name\Documents\Trainingsplan_ausgefüllt.xlsx"
+.\.venv\Scripts\python.exe -m garmin_ssf fill "C:\Users\Name\Documents\Training-plan.xlsx" --week 27
 ```
 
-**macOS oder Linux:**
+**macOS or Linux:**
 
 ```bash
-.venv/bin/python -m garmin_ssf fill "$HOME/Documents/Trainingsplan.xlsx" --week 27 --output "$HOME/Documents/Trainingsplan_ausgefüllt.xlsx"
+.venv/bin/python -m garmin_ssf fill "$HOME/Documents/Training-plan.xlsx" --week 27
+```
+
+The selected week will be updated in the Excel file. The program automatically creates a backup before writing. To keep the source file unchanged, specify an output path instead:
+
+**Windows (PowerShell):**
+
+```powershell
+.\.venv\Scripts\python.exe -m garmin_ssf fill "C:\Users\Name\Documents\Training-plan.xlsx" --week 27 --output "C:\Users\Name\Documents\Training-plan-filled.xlsx"
+```
+
+**macOS or Linux:**
+
+```bash
+.venv/bin/python -m garmin_ssf fill "$HOME/Documents/Training-plan.xlsx" --week 27 --output "$HOME/Documents/Training-plan-filled.xlsx"
 ```
 
 ## Status
 
-Alle vier Phasen sind implementiert:
+All four phases are implemented:
 
-1. Excel-Parser und Offline-Vorschau
-2. Garmin-Login und Aktivitäts-Cache
-3. Matching, Ergebnisformatierung und Vorschau mit Garmin-Daten
-4. Schreiben in Excel mit Backup, Dry-Run und Wettkampf-Auflösung
+1. Excel parser and offline preview
+2. Garmin login and activity cache
+3. Matching, result formatting, and preview with Garmin data
+4. Writing to Excel with backup, dry run, and race resolution
 
-`fill` unterstützt manuelle Notizen zu Garmin-Aktivitäten und zu geplanten Einheiten ohne zugeordnetes Garmin-Ergebnis.
+`fill` supports manual notes for Garmin activities and for planned sessions with no matching Garmin result.
 
-### Validierung
+### Validation
 
-Die Validierung deckt Excel-Parsing, Plan-Erkennung und Garmin-Ergebnisse ab:
+Validation covers Excel parsing, plan detection, and Garmin results:
 
-- Tabellenblätter, Tageszeilen und Kalenderwochen werden erkannt.
-- Alle D-Zellen sind klassifiziert (`result`, `alternative`, `note`, `empty`).
-- Wettkampf-Alternativen wie `Wenn Dortmund` werden anhand passender Garmin-Aktivitäten aufgelöst.
-- 130 Unit-Tests laufen grün.
-- `fill` wurde mit lokalen Excel-Dateien und echten Garmin-Cache-Daten validiert.
+- Worksheets, daily rows, and calendar weeks are detected.
+- All column D cells are classified (`result`, `alternative`, `note`, `empty`).
+- Race alternatives such as `Wenn Dortmund` are resolved using matching Garmin activities.
+- All 130 unit tests pass.
+- `fill` has been validated with local Excel files and real Garmin cache data.
 
 ## Installation
 
-Die Einrichtung für Windows, macOS und Linux steht im [Schnellstart](#schnellstart-trainingsplan-ausfüllen). Die folgenden Detailbeispiele zeigen Windows-Befehle. Auf macOS/Linux ersetze `.\garmin-ssf.cmd` durch `.venv/bin/python -m garmin_ssf` und passe Dateipfade an dein System an.
+Setup instructions for Windows, macOS, and Linux are in the [quick start](#quick-start-fill-a-training-plan). The detailed examples below use Windows commands. On macOS/Linux, replace `.\garmin-ssf.cmd` with `.venv/bin/python -m garmin_ssf` and adjust file paths for your system.
 
-## Excel-Vorschau
+## Excel preview
 
 ```powershell
 .\garmin-ssf.cmd inspect "path\to\training-plan.xlsx"
@@ -103,7 +103,7 @@ Die Einrichtung für Windows, macOS und Linux steht im [Schnellstart](#schnellst
 .\garmin-ssf.cmd preview "path\to\training-plan.xlsx" --week 53
 ```
 
-Ohne `--with-garmin` bleibt `preview` komplett offline. Es wird nichts geschrieben.
+Without `--with-garmin`, `preview` runs entirely offline. Nothing is written.
 
 ## Garmin
 
@@ -113,19 +113,19 @@ Ohne `--with-garmin` bleibt `preview` komplett offline. Es wird nichts geschrieb
 .\garmin-ssf.cmd login
 ```
 
-- E-Mail wird abgefragt oder aus `GARMIN_EMAIL` gelesen.
-- Passwort wird mit `getpass` abgefragt oder aus `GARMIN_PASSWORD` gelesen.
-- Bei MFA fragt das Tool interaktiv nach dem Code.
-- Vorhandene Tokens werden durch einen frischen Login ersetzt.
-- Tokens werden unter `.garmin/garmin_tokens.json` gespeichert und sind gitignoriert.
+- Email is prompted for or read from `GARMIN_EMAIL`.
+- Password is prompted for using `getpass` or read from `GARMIN_PASSWORD`.
+- If MFA is enabled, the tool prompts interactively for the code.
+- Existing tokens are replaced by a fresh login.
+- Tokens are stored in `.garmin/garmin_tokens.json` and are git-ignored.
 
-Tokens löschen:
+To delete tokens:
 
 ```powershell
 .\garmin-ssf.cmd logout
 ```
 
-### Aktivitäten anzeigen
+### List activities
 
 ```powershell
 .\garmin-ssf.cmd activities --from 2026-05-18 --to 2026-05-24
@@ -133,32 +133,32 @@ Tokens löschen:
 .\garmin-ssf.cmd activities --plan "path\to\training-plan.xlsx" --week 53 --refresh
 ```
 
-- Ohne Datum und ohne Plan werden die letzten 7 Tage abgefragt.
-- Die Rohdaten werden als JSON unter `output/garmin/` gecacht.
-- `--refresh` ignoriert den Cache und holt neu von Garmin.
-- Der Cache enthält sensible Aktivitätsdaten und ist gitignoriert.
+- Without a date or plan, the last seven days are queried.
+- Raw data is cached as JSON under `output/garmin/`.
+- `--refresh` bypasses the cache and fetches fresh data from Garmin.
+- The cache contains sensitive activity data and is git-ignored.
 
-Der separate `activities`-Befehl ist optional. `fill` lädt fehlende Daten automatisch und verwendet vorhandene Cache-Dateien wieder.
+The separate `activities` command is optional. `fill` automatically downloads missing data and reuses existing cache files.
 
-Mit `--laps` werden zusätzlich die Laps/Runden jeder Aktivität gecacht. Das ist für den separaten `activities`-Befehl nützlich, damit eine anschließende Vorschau bei Intervallen und langen Läufen einzelne Splits anzeigen kann. `fill` lädt fehlende Laps bei Bedarf automatisch:
+Use `--laps` to also cache the laps for each activity. This is useful with the separate `activities` command when you want a subsequent preview to show individual splits for interval and long runs. `fill` automatically downloads missing laps when needed:
 
 ```powershell
 .\garmin-ssf.cmd activities --plan "path\to\training-plan.xlsx" --week 21 --laps
 ```
 
-### Vorschau mit Garmin-Daten
+### Preview with Garmin data
 
 ```powershell
 .\garmin-ssf.cmd preview "path\to\training-plan.xlsx" --week 21 --with-garmin
 .\garmin-ssf.cmd preview "path\to\training-plan.xlsx" --week 53 --with-garmin
 ```
 
-- Aktivitäten werden nach ihrem Garmin-Lokaldatum dem passenden Tag zugeordnet; mehrere Aktivitäten desselben Tages bleiben gemeinsam im Ergebnis.
-- Datum, Aktivitätstyp und geplante Kilometer helfen bei der Zuordnung. Abweichungen vom Einheitstyp und Aktivitäten an ungeplanten Tagen erhalten den kursiven Vermerk `Abweichend vom Plan`.
-- Ein breiterer Cache (z. B. der ganze Plan) wird ebenfalls verwendet, wenn er den Zeitraum abdeckt.
-- `PROPOSE` = Vorschlag vorhanden, `REVIEW` = keine Aktivität gefunden, `KEEP` = bestehender Inhalt bleibt.
+- Activities are assigned to a plan day using their Garmin local date; multiple activities on the same day are kept together in the result.
+- Date, activity type, and planned distance help with matching. Activity-type mismatches and activities on unplanned days are marked in italics with `Abweichend vom Plan` (“Different from plan”).
+- A broader cache (for example, one covering the entire plan) is also used if it covers the requested date range.
+- `PROPOSE` = a proposal is available, `REVIEW` = no activity found, `KEEP` = existing content is kept.
 
-Ergebnisformate:
+Result formats:
 
 ```text
 12,09 km · 4:51/km · HF 139
@@ -175,89 +175,90 @@ EL: 2,43 km
 AL: 1,64 km
 ```
 
-Wenn Splits ausgegeben werden, ist das Format einheitlich: eine kurze Einheitenbezeichnung vor `- Splits:`, danach je Lap Distanz, Dauer, Pace und – falls vorhanden – Herzfrequenz. Bei Intervallen werden Belastungsläufe gelistet; Erholungslaps bleiben außen vor.
+The examples above show the current German result labels. When splits are available, the format is consistent: a short workout label before `- Splits:`, followed by each lap's distance, duration, pace, and—if available—heart rate. For intervals, work laps are listed and recovery laps are omitted.
 
-### Abkürzungen im Trainingsplan
+### Training-plan abbreviations
 
-- `Gym.` = Gymnastik / Dehnen
-- `Steig.` = Steigerungslauf
-- `BS` = Beschleunigungslauf (Sprint)
-- `GP` = Gehpause
-- `TP` = Trabpause
+- `Gym.` = gymnastics / stretching
+- `Steig.` = acceleration / stride
+- `BS` = acceleration sprint
+- `GP` = walking recovery
+- `TP` = jogging recovery
 
-`GP` und `TP` beschreiben Pausen innerhalb einer Einheit, keine separaten Aktivitäten.
-Steigerungen und Sprints/Beschleunigungsläufe sind normalerweise Laufbestandteile und werden nicht als eigene Garmin-Aktivität oder als separate Runden erwartet.
+`GP` and `TP` describe recoveries within a session, not separate activities.
+Strides and sprints/accelerations are normally parts of a run; they are not expected to be separate Garmin activities or laps.
 
-Auch hier wird **nichts** in die Excel-Datei geschrieben.
+Nothing is written to the Excel file in preview mode.
 
-## Excel füllen
+## Fill the Excel file
 
 ```powershell
-# Erst ansehen, ohne zu schreiben
+# Review first; do not write changes
 .\garmin-ssf.cmd fill "path\to\training-plan.xlsx" --week 21 --dry-run
 
-# Dann wirklich schreiben (mit automatischem Backup)
+# Then write changes (with automatic backup)
 .\garmin-ssf.cmd fill "path\to\training-plan.xlsx" --week 21
 
-# Eine separate Ausgabedatei erstellen; die Quelldatei bleibt unverändert
+# Create a separate output file; the source remains unchanged
 .\garmin-ssf.cmd fill "path\to\training-plan.xlsx" --week 21 --output "output\filled-plan.xlsx"
 ```
 
-`fill` erledigt den Garmin-Abgleich selbst: Es verwendet passende Cache-Daten oder lädt sie bei Bedarf von Garmin Connect und speichert sie automatisch. Fehlende Lap-Daten für zugeordnete Aktivitäten werden ebenfalls geladen. Beim ersten Online-Lauf fragt das Tool nach Garmin-E-Mail, Passwort und gegebenenfalls MFA; der Login-Token wird für spätere Läufe gespeichert. Ein vorheriger `login`- oder `activities`-Befehl ist nicht nötig.
-Mit `--output PFAD` wird eine Kopie der Quelldatei unter dem angegebenen Pfad bearbeitet; die Quelle bleibt unverändert. Existiert die Ausgabedatei bereits, wird sie vor dem Ersetzen standardmäßig gesichert.
+`fill` performs the Garmin matching itself: it uses suitable cached data or downloads it from Garmin Connect when needed, then saves it automatically. Missing lap data for matched activities is also downloaded. The first online run prompts for your Garmin email, password, and, if required, MFA; the login token is saved for later runs. You do not need to run `login` or `activities` first.
 
-`--refresh` lädt Aktivitäten und Laps trotz vorhandener Cache-Daten erneut. `--email` beziehungsweise `GARMIN_EMAIL` kann die E-Mail-Abfrage vermeiden; `GARMIN_PASSWORD` kann optional für nicht-interaktive Umgebungen gesetzt werden.
+With `--output PATH`, a copy of the source file is modified at the specified path; the source remains unchanged. If the output file already exists, it is backed up before being replaced by default.
 
-Weitere optionale Einstellungen: `--week`, `--from`, `--to`, `--output`, `--dry-run`, `--no-backup`, `--refresh`, `--race`, `--no-race` und Notizoptionen.
+`--refresh` downloads activities and laps even when cached data is available. `--email` or `GARMIN_EMAIL` can avoid the email prompt; `GARMIN_PASSWORD` can optionally be set in non-interactive environments.
 
-### Matching-Korrekturen
+Other options include `--week`, `--from`, `--to`, `--output`, `--dry-run`, `--no-backup`, `--refresh`, `--race`, `--no-race`, and note-related options.
 
-- `road_biking` wird zuverlässig als Radlauf erkannt (nicht als Lauf mit Pace).
-- Zwift- und `virtual_ride`-Aktivitäten erscheinen als `Rad indoor` mit Zeit, HF und optional Watt – ohne Distanzangabe.
-- Auch unbekannte Garmin-Aktivitäten werden nicht verworfen.
-- Aktivitäten an Tagen ohne geplante Einheit werden eingetragen und als ungeplant markiert.
-- Intervalle werden aus den passenden Garmin-Laps rekonstruiert; Ein- und Auslaufen bleiben als separate Aktivitäten gekennzeichnet.
-- Berganläufe (`BAL`) und Treppenläufe werden bei vorhandenen Laps separat als Splits ausgegeben, ohne den davor absolvierten Dauerlauf zu ersetzen.
-- Wenn Einlaufen, Intervalle, Auslaufen und Spezialabschnitte in einer Garmin-Aktivität stecken, werden die Abschnitte anhand ihrer Lap-Reihenfolge getrennt ausgewiesen.
-- Bei Radläufen wird keine sinnlose Laps-Pace ausgegeben.
-- Orange Platzhalter-Schrift in Ergebniszellen wird beim Füllen der ausgewählten Woche schwarz normalisiert.
-- Wettkampfergebnisse ergänzen Distanz, Zeit, Pace und Puls zum geplanten Wettkampfnamen.
+### Matching behavior
 
-### Aktualisieren der Ergebnisse
+- `road_biking` is reliably identified as cycling (not as a run with pace).
+- Zwift and `virtual_ride` activities appear as `Rad indoor` (“Indoor cycling”) with duration, heart rate, and optional power—without distance.
+- Unknown Garmin activities are not discarded.
+- Activities on days without a planned session are entered and marked as unplanned.
+- Intervals are reconstructed from matching Garmin laps; warm-ups and cool-downs remain identified as separate activities.
+- Hill sprints (`BAL`) and stair runs are shown as separate splits when lap data is available, without replacing the preceding easy run.
+- If warm-up, intervals, cool-down, and special efforts are recorded in one Garmin activity, the sections are separated using lap order.
+- Cycling activities do not show meaningless lap pace.
+- Orange placeholder fonts in result cells are normalized to black for selected rows.
+- Race results add distance, time, pace, and heart rate to the planned race name.
 
-Bei jedem `fill` werden die D-Zellen der ausgewählten Tageszeilen aus den aktuellen Garmin-Daten neu aufgebaut. Dadurch bleiben keine alten Einträge oder Platzhalter stehen:
+### Updating results
 
-| D-Zelle | Verhalten |
+Each `fill` rebuilds column D for the selected eligible rows using current Garmin data. This prevents stale entries or placeholders from remaining:
+
+| Column D cell | Behavior |
 |---|---|
-| Garmin-Aktivität vorhanden | aktuelles Ergebnis wird eingetragen |
-| keine Garmin-Aktivität | Zelle wird geleert oder enthält nur die optionale Notiz |
-| zukünftige Einheit | bleibt in C und D einschließlich Formatierung unverändert |
-| erkannter Plantext in D | wird bei einer erkannten Wettkampf-Alternative oder einem Wettkampftitel in D in derselben Woche nach C übernommen |
-| erkannte manuelle Notiz | bleibt erhalten und wird an das Ergebnis angehängt |
-| Wettkampf-Alternative | Szenario wird zuerst bestimmt; danach wird das Ergebnis neu aufgebaut |
+| Garmin activity found | The current result is entered |
+| No Garmin activity | The cell is cleared or contains only the optional note |
+| Future session | Remains unchanged in columns C and D, including formatting |
+| Recognized plan text in D | Copied to C when a race alternative or a race title in D is detected for that week |
+| Recognized manual note | Kept and appended to the result |
+| Race alternative | Scenario is determined first; then the result is rebuilt |
 
-### Wettkampf-Alternativen
+### Race alternatives
 
-Zeilen mit Hinweisen wie `Wenn kein Wettkampf:`, `(kann auch mit GPS gemacht werden):` oder `Wenn Dortmund` werden automatisch aufgelöst. Ein eigenständiger Wettkampftitel in D (z. B. `LVN-Cross Wesseling`) aktiviert ebenfalls das Wettkampf-Szenario der Woche, sofern an diesem Tag eine Garmin-Aktivität vorliegt. Weitere als Plan erkannte Einträge in D werden dann nach C übernommen. Bei einem Orts-/Veranstaltungshinweis muss der Name in einer Garmin-Aktivität derselben Woche vorkommen:
+Rows with hints such as `Wenn kein Wettkampf:` (“If there is no race”), `(kann auch mit GPS gemacht werden):` (“can also be done with GPS”), or `Wenn Dortmund` (“If Dortmund”) are resolved automatically. A standalone race title in column D (for example, `LVN-Cross Wesseling`) also activates the race scenario for that week if a Garmin activity is matched to that day. Other entries in column D that are recognized as planned workouts are then copied to column C. For a location/event hint, the name must appear in a Garmin activity during the same week:
 
 ```powershell
-# Automatisch: Aktivitätsname entscheidet (z. B. "Silvesterlauf" => Rennen gelaufen)
+# Automatic: the activity name determines the scenario (e.g. "Silvesterlauf" => race completed)
 .\garmin-ssf.cmd fill "path\to\training-plan.xlsx" --week 53 --dry-run
 
-# Manuell überschreiben
+# Override manually
 .\garmin-ssf.cmd fill "path\to\training-plan.xlsx" --week 53 --race --dry-run
 .\garmin-ssf.cmd fill "path\to\training-plan.xlsx" --week 53 --no-race --dry-run
 ```
 
-Dabei gilt:
+In this workflow:
 
-- Spalte **C** enthält danach die tatsächlich umgesetzte Einheit.
-- Spalte **D** enthält das Ergebnis.
-- `--race` und `--no-race` erzwingen die Entscheidung, falls die Automatik nicht klar ist.
+- Column **C** contains the session that was actually performed.
+- Column **D** contains the result.
+- `--race` and `--no-race` force the decision if automatic detection is uncertain.
 
-### Manuelle Aktivitätsnotizen
+### Manual activity notes
 
-`fill` fragt für jede einer Garmin-Aktivität zugeordnete Planzeile nach einer optionalen Notiz. Wenn für eine geplante Einheit keine Garmin-Aktivität gefunden wurde, kann ebenfalls eine Notiz zum ausgefallenen Training hinterlegt werden. Die Abfrage zeigt Datum und geplante Einheit:
+`fill` prompts for an optional note for each plan row matched to a Garmin activity. If no Garmin activity is found for a planned session, you can also add a note for the missed workout. The prompt shows the date and planned session:
 
 ```text
 Zeile 8 · 2026-05-23 · Plan: Brühler Stadtlauf 5km
@@ -265,31 +266,33 @@ Garmin: Brühl Laufen (5,13 km)
 Notiz [Enter=überspringen/beibehalten, -=löschen]:
 ```
 
-- Eine kurze Notiz wird in Spalte **D** in einer eigenen Zeile angehängt, ohne Präfix, kursiv in Arial.
-- Bei einer geplanten Einheit ohne Garmin-Ergebnis wird die Notiz als Eintrag in Spalte **D** gespeichert.
-- **Enter** überspringt die Notiz bzw. behält eine vorhandene Notiz bei.
-- `-` löscht eine vorhandene Notiz.
-- Erkannte manuelle Notizen bleiben beim Neuaufbau des Ergebnisses erhalten.
+The prompt above is shown in German, matching the current CLI.
 
-Bei Wettkämpfen sind nur die Ergebniswerte fett. Bei Intervallen werden die einzelnen Split-Zeilen hervorgehoben; Ein- und Auslaufen bleiben normal. Alle übrigen Ergebnisbereiche bleiben normal formatiert.
-Intervalle, Minutenläufe, gesteigerte Dauerläufe und Wettkämpfe verwenden für einzelne Garmin-Laps dieselbe `Splits:`-Struktur.
-Mehrzeilige Ergebnisse aktivieren den Textumbruch und passen bei Bedarf die Zeilenhöhe an, damit Notizen sichtbar sind.
+- A short note is appended on a separate line in column **D**, without a prefix, in italic Arial.
+- For a planned session without a Garmin result, the note is saved in column **D**.
+- **Enter** skips the note or keeps an existing note.
+- `-` deletes an existing note.
+- Recognized manual notes are preserved when the result is rebuilt.
 
-Für nicht-interaktive Läufe lassen sich die Abfragen mit `--no-note-prompt` überspringen. `--notes` (Alias `--race-note`) wendet eine gemeinsame Notiz nur auf Wettkampf-Zeilen an:
+For races, only the result values are bold. For intervals, individual split lines are highlighted; warm-ups and cool-downs remain in regular type. All other result sections remain in regular type.
+Intervals, timed runs, progressive runs, and races use the same `Splits:` structure for individual Garmin laps.
+Multi-line results enable text wrapping and adjust row height when needed so notes remain visible.
+
+Use `--no-note-prompt` to skip prompts in non-interactive runs. `--notes` (alias `--race-note`) applies one shared note only to race rows:
 
 ```powershell
 .\garmin-ssf.cmd fill "path\to\training-plan.xlsx" --week 21 --no-note-prompt
 .\garmin-ssf.cmd fill "path\to\training-plan.xlsx" --week 53 --notes "lief gut"
 ```
 
-Eine neue Notiz ergänzt beziehungsweise ersetzt die erkannte vorhandene Notiz.
+A new note appends to or replaces a recognized existing note.
 
-### Backup / Dry-Run
+### Backup / dry run
 
-- `--dry-run` zeigt alle geplanten Zelländerungen und schreibt nichts.
-- Ohne `--no-backup` wird vor dem Schreiben eine Kopie `<name>_backup_<Zeitstempel>.xlsx` angelegt (bei `--output` wird eine vorhandene Zieldatei gesichert).
+- `--dry-run` shows all planned cell changes and writes nothing.
+- Unless `--no-backup` is specified, a copy named `<name>_backup_<timestamp>.xlsx` is created before writing (with `--output`, an existing destination file is backed up).
 
-Beispielausgabe:
+Example output (the CLI currently displays these messages in German):
 
 ```text
 MODE      WRITE
@@ -304,11 +307,11 @@ BACKUP    ..._backup_20261220_161734.xlsx
 OK        wrote 4 cell(s)
 ```
 
-## Sicherheit
+## Security
 
-Das Tool nutzt einen inoffiziellen Garmin-Connect-Client. Credentials und MFA-Code gehen HTTPS direkt an Garmin. Der Refresh-Token in `.garmin/garmin_tokens.json` entspricht einem Passwort: nicht teilen, nicht committen.
+The tool uses an unofficial Garmin Connect client. Credentials and MFA codes are sent directly to Garmin over HTTPS. The refresh token in `.garmin/garmin_tokens.json` is equivalent to a password: do not share or commit it.
 
-Die Backup-Dateien und `output/garmin/` enthalten Trainingsdaten und sind gitignoriert (`output/`).
+Backup files and `output/garmin/` contain training data and are git-ignored (`output/`).
 
 ## Tests
 
