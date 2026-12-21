@@ -596,6 +596,46 @@ class ResultFormatterTests(unittest.TestCase):
         self.assertNotIn("Laps", result)
         self.assertNotIn("2×100 m", result)
 
+    def test_ballanlaeufe_are_split_out_without_replacing_the_easy_run(self):
+        row = PlanRow(
+            row=4,
+            plan=(
+                "8km DL (Puls 145-155)\n"
+                "BAL 8x200m (Pause = locker zurücktraben)\n"
+                "Stabi\nGym."
+            ),
+            workout_types=[
+                WorkoutType.INTERVALS,
+                WorkoutType.EASY_RUN,
+                WorkoutType.STRENGTH,
+            ],
+        )
+        easy_run = make_activity(distance_km=8.09, avg_hr=126, pace=331)
+        easy_run.activity_id = "easy-run"
+        hill_repeats = make_activity(distance_km=2.54, avg_hr=141, pace=311)
+        hill_repeats.activity_id = "hill-repeats"
+        hill_laps = []
+        for index in range(8):
+            hill_laps.append(
+                GarminLap(index * 2 + 1, 150, 35, 140, 150, 4.3, 233)
+            )
+            hill_laps.append(
+                GarminLap(index * 2 + 2, 180, 70, 145, 155, 2.6, 389)
+            )
+
+        result = format_result(
+            row,
+            make_match(easy_run, alternatives=[hill_repeats]),
+            laps_by_id={"hill-repeats": hill_laps},
+        )
+
+        self.assertTrue(result.startswith("8,09 km · 5:31/km · HF 126"))
+        self.assertIn("BAL 8x200 - Splits:\n", result)
+        self.assertIn("1. 0,15 km · 35'' · 3:53/km · HF 140", result)
+        self.assertIn("8. 0,15 km · 35'' · 3:53/km · HF 140", result)
+        self.assertNotIn("2,54 km · 5:11/km · HF 141", result)
+        self.assertNotIn("Abweichend vom Plan", result)
+
     def test_sprints_in_warmup_do_not_emit_lap_results(self):
         row = PlanRow(
             row=4,

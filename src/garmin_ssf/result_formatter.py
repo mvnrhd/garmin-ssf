@@ -33,10 +33,12 @@ UNTRACKED_EFFORTS_RE = re.compile(
     r"\bSteig\.(?=\s|$)"
     r"|\bSteigerungslauf\b|\bSteigerungsläufe\b|\bSteigerungen\b"
     r"|\bBS\b|\bBeschleunigungslauf\b|\bBeschleunigungsläufe\b|\bSprints?\b"
+    r"|\bBAL\b|\bBerganläuf(?:e|en)?\b"
     r")",
     re.IGNORECASE,
 )
 PROGRESSIVE_RUN_RE = re.compile(r"\b(?:gesteigert|progressiv)\b", re.IGNORECASE)
+BALLANLAUF_RE = re.compile(r"\bBAL\b|\bBerganläuf(?:e|en)?\b", re.IGNORECASE)
 PACE_SEGMENT_RE = re.compile(
     r"\b\d+(?:[.,]\d+)?\s*km\s*(?:in\s*)?"
     r"\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\s*(?:min)?\b",
@@ -312,6 +314,39 @@ def _time_interval_specs(plan: str | None) -> list[tuple[int, float]]:
     return specs
 
 
+def _ballanlauf_specs(plan: str | None) -> list[tuple[int, list[float]]]:
+    if not plan:
+        return []
+    specs: list[tuple[int, list[float]]] = []
+    for line in plan.splitlines():
+        if not BALLANLAUF_RE.search(line):
+            continue
+        for match in INTERVAL_BLOCK_RE.finditer(line):
+            sequence = match.group("sequence") or match.group("single") or ""
+            distances = [
+                float(value.replace(",", "."))
+                for value in METER_RE.findall(sequence)
+            ]
+            if distances:
+                specs.append((int(match.group("count")), distances))
+    return specs
+
+
+def _distance_specs_label(specs: list[tuple[int, list[float]]]) -> str | None:
+    labels: list[str] = []
+    for repetitions, distances in specs:
+        distance_label = "/".join(
+            f"{distance:g}".replace(".", ",") for distance in distances
+        )
+        if len(distances) > 1:
+            labels.append(f"{repetitions}x({distance_label})")
+        elif repetitions > 1:
+            labels.append(f"{repetitions}x{distance_label}")
+        else:
+            labels.append(distance_label)
+    return " + ".join(labels) if labels else None
+
+
 def _interval_split_label(plan: str | None) -> str | None:
     if not plan:
         return None
@@ -325,18 +360,7 @@ def _interval_split_label(plan: str | None) -> str | None:
     if time_labels:
         return " + ".join(time_labels)
 
-    labels: list[str] = []
-    for repetitions, distances in _interval_specs(plan):
-        distance_label = "/".join(
-            f"{distance:g}".replace(".", ",") for distance in distances
-        )
-        if len(distances) > 1:
-            labels.append(f"{repetitions}x({distance_label})")
-        elif repetitions > 1:
-            labels.append(f"{repetitions}x{distance_label}")
-        else:
-            labels.append(distance_label)
-    return " + ".join(labels) if labels else None
+    return _distance_specs_label(_interval_specs(plan))
 
 
 def _find_interval_laps(
@@ -512,6 +536,36 @@ def _format_interval_session(
     return lines, used
 
 
+def _format_ballanlauf_splits(
+    row: PlanRow,
+    activities: list[GarminActivity],
+    laps_by_id: dict[str, list[GarminLap]],
+) -> tuple[str, list[str]] | None:
+    specs = _ballanlauf_specs(row.plan)
+    if not specs:
+        return None
+
+    candidates: list[tuple[int, GarminActivity, list[GarminLap]]] = []
+    for activity in activities:
+        if activity_family(activity) not in RUN_TYPES:
+            continue
+        selected = _find_interval_laps(
+            laps_by_id.get(activity.activity_id, []), specs
+        )
+        if selected:
+            candidates.append((len(selected), activity, selected))
+    if not candidates:
+        return None
+
+    candidates.sort(key=lambda item: (-item[0], item[1].activity_id))
+    _count, activity, selected = candidates[0]
+    split_lines = _format_lap_splits(selected)
+    if not split_lines:
+        return None
+    label = _distance_specs_label(specs) or "Berganläufe"
+    return activity.activity_id, [f"BAL {label} - Splits:", *split_lines]
+
+
 def _has_deviation(
     row: PlanRow,
     activities: list[GarminActivity],
@@ -574,6 +628,8 @@ def _has_deviation(
             for activity in run_activities
         )
         return has_detailed_laps and not matches_planned_intervals
+    if UNTRACKED_EFFORTS_RE.search(row.plan or ""):
+        return False
     return actual_intervals
 
 
@@ -637,14 +693,41 @@ def format_result(
                 lines.append(notes.strip())
             return "\n".join(lines)
 
+    ballanlauf_result = (
+        _format_ballanlauf_splits(row, activities, lap_map)
+        if WorkoutType.RACE not in row.workout_types
+        else None
+    )
+    visible_activities = activities
+    if (
+        ballanlauf_result
+        and ballanlauf_result[0] != match.activity.activity_id
+    ):
+        visible_activities = [
+            activity
+            for activity in activities
+            if activity.activity_id != ballanlauf_result[0]
+        ]
+
     lines = [
         _format_activity(
             activity,
             row.workout_types,
             lap_map.get(activity.activity_id, []),
         )
-        for activity in activities
+        for activity in visible_activities
     ]
+
+    if ballanlauf_result:
+        primary_index = next(
+            (
+                index
+                for index, activity in enumerate(visible_activities)
+                if activity.activity_id == match.activity.activity_id
+            ),
+            0,
+        )
+        lines[primary_index + 1 : primary_index + 1] = ballanlauf_result[1]
 
     if WorkoutType.RACE in row.workout_types and row.plan:
         label = next(
