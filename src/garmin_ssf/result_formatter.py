@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 
-from .activity_mapper import RUN_TYPES, activity_family
+from .activity_mapper import RUN_TYPES, activity_family, is_indoor_bike
 from .garmin_client import format_duration, format_km
 from .models import (
     DEVIATION_MARKER,
@@ -127,7 +127,7 @@ def _format_activity(
 
     if family == WorkoutType.BIKE:
         parts = []
-        if "indoor" in activity.activity_type.lower() or "indoor" in activity.name.lower():
+        if is_indoor_bike(activity):
             parts.append("Rad indoor")
         else:
             parts.append(f"Rad {distance} km" if activity.distance_km is not None else "Rad")

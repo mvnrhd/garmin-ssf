@@ -18,13 +18,26 @@ WARMUP_DISTANCE_RANGE_KM = (1.5, 5.0)
 HALF_MARATHON_PLAN_RE = re.compile(r"\b(?:hm|halbmarathon)\b", re.IGNORECASE)
 
 
+def is_indoor_bike(activity: GarminActivity) -> bool:
+    key = activity.activity_type.casefold()
+    name = activity.name.casefold()
+    return (
+        "indoor" in key
+        or "indoor" in name
+        or key in {"virtual_ride", "virtualride"}
+        or "zwift" in name
+    )
+
+
 def activity_family(activity: GarminActivity) -> WorkoutType:
     key = activity.activity_type.lower()
     name = activity.name.lower()
 
     if any(token in key for token in ("run", "trail")):
         return WorkoutType.EASY_RUN
-    if any(token in key for token in ("bike", "bik", "cycl", "rad")):
+    if is_indoor_bike(activity) or any(
+        token in key for token in ("bike", "bik", "cycl", "rad")
+    ):
         return WorkoutType.BIKE
     if "strength" in key or "gym" in name or "kraft" in name:
         return WorkoutType.STRENGTH

@@ -234,6 +234,31 @@ class ResultFormatterTests(unittest.TestCase):
         self.assertIn("Ø 187 W", result)
         self.assertIn("HF 139", result)
 
+    def test_zwift_virtual_ride_is_formatted_as_indoor_bike(self):
+        row = PlanRow(
+            row=4,
+            workout_types=[WorkoutType.EASY_RUN],
+            plan="10km DL",
+        )
+        activity = make_activity(
+            distance_km=31.33,
+            avg_hr=132,
+            pace=103,
+            activity_type="virtual_ride",
+        )
+        activity.name = "Zwift - London Calling in London"
+        activity.duration_seconds = 3236
+        activity.raw["avgPower"] = 181
+
+        result = format_result(row, make_match(activity))
+
+        self.assertEqual(
+            result,
+            "Abweichend vom Plan\nRad indoor · 53:56 · Ø 181 W · HF 132",
+        )
+        self.assertNotIn("31,33 km", result)
+        self.assertNotIn("/km", result)
+
     def test_bike_result_averages_lap_power_when_summary_is_missing(self):
         row = PlanRow(row=4, workout_types=[WorkoutType.BIKE])
         activity = make_activity(distance_km=42.5, activity_type="cycling")

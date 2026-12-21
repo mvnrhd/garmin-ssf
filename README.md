@@ -88,7 +88,7 @@ Die Validierung deckt Excel-Parsing, Plan-Erkennung und Garmin-Ergebnisse ab:
 - Tabellenblätter, Tageszeilen und Kalenderwochen werden erkannt.
 - Alle D-Zellen sind klassifiziert (`result`, `alternative`, `note`, `empty`).
 - Wettkampf-Alternativen wie `Wenn Dortmund` werden anhand passender Garmin-Aktivitäten aufgelöst.
-- 125 Unit-Tests laufen grün.
+- 126 Unit-Tests laufen grün.
 - `fill` wurde mit lokalen Excel-Dateien und echten Garmin-Cache-Daten validiert.
 
 ## Installation
@@ -213,6 +213,7 @@ Weitere optionale Einstellungen: `--week`, `--from`, `--to`, `--output`, `--dry-
 ### Matching-Korrekturen
 
 - `road_biking` wird zuverlässig als Radlauf erkannt (nicht als Lauf mit Pace).
+- Zwift- und `virtual_ride`-Aktivitäten erscheinen als `Rad indoor` mit Zeit, HF und optional Watt – ohne Distanzangabe.
 - Auch unbekannte Garmin-Aktivitäten werden nicht verworfen.
 - Aktivitäten an Tagen ohne geplante Einheit werden eingetragen und als ungeplant markiert.
 - Intervalle werden aus den passenden Garmin-Laps rekonstruiert; Ein- und Auslaufen bleiben als separate Aktivitäten gekennzeichnet.
