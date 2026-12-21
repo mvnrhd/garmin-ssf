@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import random
 import shutil
 import sys
 from collections import Counter
@@ -97,6 +99,48 @@ def _status(kind: str, message: str) -> None:
     }
     labels = {"ok": "OK", "warn": "WARN", "error": "ERROR", "dry-run": "DRY-RUN"}
     print(f"{_style(labels[kind], *styles[kind])}  {message}")
+
+
+def _load_quote(path: str | Path = "quotes.json") -> tuple[str, str | None] | None:
+    quote_path = Path(path).expanduser()
+    try:
+        payload = json.loads(quote_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, json.JSONDecodeError) as error:
+        _status("warn", f"Could not read quotes from {quote_path}: {error}")
+        return None
+
+    entries = payload.get("quotes") if isinstance(payload, dict) else None
+    if not isinstance(entries, list):
+        _status("warn", f"Expected a 'quotes' list in {quote_path}.")
+        return None
+
+    valid_quotes = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        text = entry.get("text")
+        author = entry.get("author")
+        if not isinstance(text, str) or not text.strip():
+            continue
+        if author is not None and not isinstance(author, str):
+            continue
+        normalized_author = author.strip() if author else None
+        valid_quotes.append((text.strip(), normalized_author))
+    if not valid_quotes:
+        return None
+    return random.choice(valid_quotes)
+
+
+def _print_quote(quote: tuple[str, str | None] | None) -> None:
+    if quote is None:
+        return
+    text, author = quote
+    print()
+    print(_style(f'"{text}"', "bold", "cyan"))
+    if author:
+        print(f"- {author}")
 
 
 def _parse_date(value: str) -> date:
@@ -448,6 +492,7 @@ def _collect_activity_notes(rows, fill_plan, args) -> dict[int, str | None]:
 
 def cmd_fill(args: argparse.Namespace) -> int:
     selected = _filtered(args)
+    quote = _load_quote(getattr(args, "quotes_file", "quotes.json"))
     today = date.today()
     shown = filter_plan(selected, date_to=today)
     future_rows = sum(
@@ -555,12 +600,14 @@ def cmd_fill(args: argparse.Namespace) -> int:
     if args.dry_run:
         print()
         _status("dry-run", "Review complete; nothing was written.")
+        _print_quote(quote)
         return 0
     has_changes = bool(
         fill_plan.changes or format_count or note_font_count or row_fit_count
     )
     if not has_changes and same_target:
         _status("ok", "No changes to write.")
+        _print_quote(quote)
         return 0
 
     target_path, backup, copied = _prepare_output_target(
@@ -573,6 +620,7 @@ def cmd_fill(args: argparse.Namespace) -> int:
     if not has_changes and copied:
         print()
         _status("ok", f"Copied unchanged workbook to {target_path}")
+        _print_quote(quote)
         return 0
 
     normalized = write_changes(
@@ -587,6 +635,7 @@ def cmd_fill(args: argparse.Namespace) -> int:
         f"Wrote {len(fill_plan.changes)} cell(s); normalized {normalized} font(s); "
         f"adjusted {row_fit_count} row height(s).",
     )
+    _print_quote(quote)
     return 0
 
 
@@ -754,6 +803,11 @@ def build_parser() -> argparse.ArgumentParser:
     fill_parser.add_argument(
         "--output",
         help="Write the filled workbook to this path instead of modifying the input",
+    )
+    fill_parser.add_argument(
+        "--quotes-file",
+        default="quotes.json",
+        help="JSON file with user-provided quotes and authors (default: quotes.json)",
     )
     fill_parser.add_argument(
         "--notes",

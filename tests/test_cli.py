@@ -1,6 +1,9 @@
+import io
+import json
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +21,153 @@ from garmin_ssf.models import (
 
 
 class FillDataTests(unittest.TestCase):
+    def test_load_quote_picks_from_user_provided_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "quotes.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "quotes": [
+                            {"text": "First quote", "author": "First author"},
+                            {"text": "Second quote", "author": "Second author"},
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with patch.object(
+                cli.random, "choice", return_value=("Second quote", "Second author")
+            ) as choose:
+                quote = cli._load_quote(path)
+
+        self.assertEqual(quote, ("Second quote", "Second author"))
+        choose.assert_called_once_with(
+            [
+                ("First quote", "First author"),
+                ("Second quote", "Second author"),
+            ]
+        )
+
+    def test_empty_quotes_file_returns_no_quote(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "quotes.json"
+            path.write_text('{"quotes": []}', encoding="utf-8")
+
+            self.assertIsNone(cli._load_quote(path))
+
+    def test_quote_author_is_optional(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "quotes.json"
+            path.write_text(
+                json.dumps({"quotes": [{"text": "No author included"}]}),
+                encoding="utf-8",
+            )
+
+            self.assertEqual(cli._load_quote(path), ("No author included", None))
+
+    def test_quote_without_author_only_prints_the_text(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            cli._print_quote(("No author included", None))
+
+        self.assertIn('"No author included"', output.getvalue())
+        self.assertNotIn("Quote to finish", output.getvalue())
+        self.assertNotIn("- ", output.getvalue())
+
+    def test_quote_text_is_colored_in_interactive_terminal(self):
+        class TerminalBuffer(io.StringIO):
+            def isatty(self):
+                return True
+
+        output = TerminalBuffer()
+        with (
+            patch.object(cli.sys, "stdout", output),
+            patch.dict(os.environ, {"TERM": "xterm"}, clear=True),
+        ):
+            cli._print_quote(("Colorful quote", "Author"))
+
+        self.assertIn("\033[1m\033[36m\"Colorful quote\"", output.getvalue())
+
+    def test_fill_prints_selected_quote_after_successful_write(self):
+        today = date.today()
+        row = PlanRow(
+            row=5,
+            date=datetime.combine(today, datetime.min.time()),
+            week_number=today.isocalendar().week,
+            kind=RowKind.DAY,
+            plan="5km DL",
+            content_kind=ContentKind.EMPTY,
+            workout_types=[WorkoutType.EASY_RUN],
+        )
+        plan = TrainingPlan(
+            path=Path("plan.xlsx"),
+            sheet_name="Tabelle1",
+            rows=[row],
+            weeks=[
+                WeekBlock(
+                    f"{row.week_number}. KW.",
+                    row.week_number,
+                    row.row,
+                    row.row,
+                    day_rows=[row.row],
+                )
+            ],
+        )
+        fill_result = SimpleNamespace(
+            changes=[
+                SimpleNamespace(
+                    row=row.row,
+                    column="D",
+                    old=None,
+                    new="5,00 km",
+                    reason="empty",
+                )
+            ],
+            decisions=[],
+            matches={},
+            activity_count=1,
+        )
+        args = SimpleNamespace(
+            file="plan.xlsx",
+            output=None,
+            dry_run=False,
+            no_backup=False,
+            no_note_prompt=True,
+            notes=None,
+            race=False,
+            no_race=False,
+            cache_dir="cache",
+        )
+        output = io.StringIO()
+
+        with (
+            patch.object(cli, "_filtered", return_value=plan),
+            patch.object(
+                cli, "_load_quote", return_value=("Keep going.", "A. Runner")
+            ),
+            patch.object(
+                cli, "_ensure_fill_data", return_value=("cache", "activities.json", 0, 0)
+            ),
+            patch.object(cli, "build_fill_plan", return_value=fill_result),
+            patch.object(cli, "_collect_activity_notes", return_value={}),
+            patch.object(cli, "count_placeholder_fonts", return_value=0),
+            patch.object(cli, "count_note_font_fixes", return_value=0),
+            patch.object(cli, "count_result_rows_needing_fit", return_value=0),
+            patch.object(
+                cli,
+                "_prepare_output_target",
+                return_value=(Path("plan.xlsx"), None, False),
+            ),
+            patch.object(cli, "write_changes", return_value=0),
+            redirect_stdout(output),
+        ):
+            result = cli.cmd_fill(args)
+
+        self.assertEqual(result, 0)
+        rendered = output.getvalue()
+        self.assertIn('"Keep going."\n- A. Runner', rendered)
+        self.assertLess(rendered.index("Wrote 1 cell(s)"), rendered.index("Keep going."))
+
     def test_terminal_colors_are_enabled_only_for_supported_terminals(self):
         terminal = SimpleNamespace(isatty=lambda: True)
         with (

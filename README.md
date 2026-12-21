@@ -88,7 +88,7 @@ Validation covers Excel parsing, plan detection, and Garmin results:
 - Worksheets, daily rows, and calendar weeks are detected.
 - All column D cells are classified (`result`, `alternative`, `note`, `empty`).
 - Race alternatives such as `Wenn Dortmund` are resolved using matching Garmin activities.
-- All 132 unit tests pass.
+- All 138 unit tests pass.
 - `fill` has been validated with local Excel files and real Garmin cache data.
 
 ## Installation
@@ -210,6 +210,35 @@ With `--output PATH`, a copy of the source file is modified at the specified pat
 `--refresh` downloads activities and laps even when cached data is available. `--email` or `GARMIN_EMAIL` can avoid the email prompt; `GARMIN_PASSWORD` can optionally be set in non-interactive environments.
 
 Other options include `--week`, `--from`, `--to`, `--output`, `--dry-run`, `--no-backup`, `--refresh`, `--race`, `--no-race`, and note-related options.
+
+### Custom end-of-fill quotes
+
+After a successful `fill` command, the CLI randomly displays one quote from `quotes.json` in the current directory. This also applies to dry runs. Add your own quote to the `quotes` list. The `author` field is optional:
+
+```json
+{
+  "quotes": [
+    {
+      "text": "Add your quote here.",
+      "author": "Author name"
+    }
+  ]
+}
+```
+
+You can omit `author` if you do not want an attribution:
+
+```json
+{
+  "quotes": [
+    {
+      "text": "A quote without an author."
+    }
+  ]
+}
+```
+
+If the `quotes` list is empty or has no valid entries, no quote is displayed. To use a different file, pass `--quotes-file PATH`.
 
 ### Matching behavior
 
