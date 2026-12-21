@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .activity_mapper import HALF_MARATHON_RACE_REASON
 from .models import BranchGroup, PlanRow, WorkoutType
 
 NO_RACE_RE = re.compile(
@@ -73,6 +74,14 @@ def detect_scenario(rows: list[PlanRow], matches: dict) -> tuple[str, str]:
             continue
         if RACE_NAME_RE.search(activity.name):
             return RACE_SCENARIO, f"race activity: {activity.name}"
+    for row in rows:
+        match = matches.get(row.row)
+        if (
+            match
+            and match.activity
+            and HALF_MARATHON_RACE_REASON in match.reasons
+        ):
+            return RACE_SCENARIO, f"half-marathon activity: {match.activity.name}"
     for row in rows:
         hint = row.branch_hint or ""
         event = CONDITIONAL_EVENT_RE.search(hint)

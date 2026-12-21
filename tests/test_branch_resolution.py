@@ -1,6 +1,7 @@
 from datetime import datetime
 import unittest
 
+from garmin_ssf.activity_mapper import HALF_MARATHON_RACE_REASON
 from garmin_ssf.branch_resolution import (
     NO_RACE_SCENARIO,
     RACE_SCENARIO,
@@ -74,6 +75,21 @@ class BranchResolutionTests(unittest.TestCase):
 
         self.assertEqual(scenario, RACE_SCENARIO)
         self.assertIn("Silvesterlauf", source)
+
+    def test_detect_race_scenario_from_inferred_half_marathon(self):
+        row = PlanRow(row=5, workout_types=[WorkoutType.EASY_RUN])
+        match = ActivityMatch(
+            row=5,
+            date=None,
+            activity=make_activity("Dortmund Laufen"),
+            score=0,
+            reasons=[HALF_MARATHON_RACE_REASON],
+        )
+
+        scenario, source = detect_scenario([row], {5: match})
+
+        self.assertEqual(scenario, RACE_SCENARIO)
+        self.assertIn("half-marathon activity", source)
 
     def test_detect_no_race_scenario(self):
         row = PlanRow(row=5, workout_types=[WorkoutType.RACE])

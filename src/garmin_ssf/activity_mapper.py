@@ -1,8 +1,21 @@
 from __future__ import annotations
 
+import re
+from datetime import timedelta
+
 from .models import ActivityMatch, GarminActivity, PlanRow, RowKind, WorkoutType
 
-RUN_TYPES = {WorkoutType.EASY_RUN, WorkoutType.DEVELOPMENT_RUN, WorkoutType.INTERVALS, WorkoutType.LONG_RUN, WorkoutType.RACE}
+RUN_TYPES = {
+    WorkoutType.EASY_RUN,
+    WorkoutType.DEVELOPMENT_RUN,
+    WorkoutType.INTERVALS,
+    WorkoutType.LONG_RUN,
+    WorkoutType.RACE,
+}
+HALF_MARATHON_RACE_REASON = "race-distance:half-marathon"
+HALF_MARATHON_DISTANCE_RANGE_KM = (20.0, 22.5)
+WARMUP_DISTANCE_RANGE_KM = (1.5, 5.0)
+HALF_MARATHON_PLAN_RE = re.compile(r"\b(?:hm|halbmarathon)\b", re.IGNORECASE)
 
 
 def activity_family(activity: GarminActivity) -> WorkoutType:
@@ -51,7 +64,62 @@ def _distance_hint(row: PlanRow, family: WorkoutType) -> float | None:
     return max(hints)
 
 
-def _score(row: PlanRow, activity: GarminActivity) -> tuple[float, list[str]] | None:
+def _is_half_marathon_race_candidate(
+    row: PlanRow,
+    activity: GarminActivity,
+    same_day_activities: list[GarminActivity],
+) -> bool:
+    distance = activity.distance_km
+    planned_distance = max(row.planned_km, default=0.0)
+    if (
+        distance is None
+        or not HALF_MARATHON_DISTANCE_RANGE_KM[0]
+        <= distance
+        <= HALF_MARATHON_DISTANCE_RANGE_KM[1]
+        or activity_family(activity) != WorkoutType.EASY_RUN
+        or WorkoutType.LONG_RUN in row.workout_types
+        or WorkoutType.RACE in row.workout_types
+        or planned_distance <= 0
+        or distance < planned_distance * 1.5
+        or distance - planned_distance < 6
+        or activity.start_local is None
+    ):
+        return False
+
+    return any(
+        other.activity_id != activity.activity_id
+        and other.date_local == activity.date_local
+        and other.name.strip().casefold() == activity.name.strip().casefold()
+        and other.start_local is not None
+        and timedelta(0) < activity.start_local - other.start_local <= timedelta(hours=3)
+        and other.distance_km is not None
+        and WARMUP_DISTANCE_RANGE_KM[0]
+        <= other.distance_km
+        <= WARMUP_DISTANCE_RANGE_KM[1]
+        for other in same_day_activities
+    )
+
+
+def _is_half_marathon_plan_candidate(
+    row: PlanRow, activity: GarminActivity
+) -> bool:
+    distance = activity.distance_km
+    return bool(
+        WorkoutType.RACE in row.workout_types
+        and HALF_MARATHON_PLAN_RE.search(row.plan or "")
+        and distance is not None
+        and HALF_MARATHON_DISTANCE_RANGE_KM[0]
+        <= distance
+        <= HALF_MARATHON_DISTANCE_RANGE_KM[1]
+        and activity_family(activity) == WorkoutType.EASY_RUN
+    )
+
+
+def _score(
+    row: PlanRow,
+    activity: GarminActivity,
+    same_day_activities: list[GarminActivity] | None = None,
+) -> tuple[float, list[str]] | None:
     score = 0.0
     reasons: list[str] = []
 
@@ -76,6 +144,14 @@ def _score(row: PlanRow, activity: GarminActivity) -> tuple[float, list[str]] | 
         if difference <= 3:
             reasons.append(f"distance~{hint:g}")
 
+    if _is_half_marathon_plan_candidate(
+        row, activity
+    ) or _is_half_marathon_race_candidate(
+        row, activity, same_day_activities or [activity]
+    ):
+        score += 60
+        reasons.append(HALF_MARATHON_RACE_REASON)
+
     name = activity.name.lower()
     if row.primary_workout == WorkoutType.RACE and any(
         token in name for token in ("lauf", "race", "wk", "5k", "10k")
@@ -97,7 +173,7 @@ def match_plan_rows(
     matching_rows = day_rows
     for row in matching_rows:
         for activity in activities:
-            result = _score(row, activity)
+            result = _score(row, activity, activities)
             if result is None:
                 continue
             score, reasons = result

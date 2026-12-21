@@ -1,7 +1,11 @@
 from datetime import datetime
 import unittest
 
-from garmin_ssf.activity_mapper import activity_family, match_plan_rows
+from garmin_ssf.activity_mapper import (
+    HALF_MARATHON_RACE_REASON,
+    activity_family,
+    match_plan_rows,
+)
 from garmin_ssf.models import GarminActivity, PlanRow, RowKind, WorkoutType
 
 
@@ -133,6 +137,60 @@ class ActivityMapperTests(unittest.TestCase):
         match = match_plan_rows([row], [nearby_run, bike])[4]
 
         self.assertEqual(match.activity.activity_id, "bike")
+
+    def test_half_marathon_with_same_name_warmup_wins_over_warmup_match(self):
+        row = make_row(
+            WorkoutType.EASY_RUN,
+            day=19,
+            planned_km=(8.0, 1.5),
+        )
+        row.workout_types = [
+            WorkoutType.INTERVALS,
+            WorkoutType.EASY_RUN,
+            WorkoutType.STRENGTH,
+        ]
+        warmup = make_activity("warmup", day=19, distance_km=2.96)
+        warmup.name = "Dortmund Laufen"
+        warmup.start_local = datetime(2026, 5, 19, 10, 19)
+        race = make_activity("race", day=19, distance_km=21.27)
+        race.name = "Dortmund Laufen"
+        race.start_local = datetime(2026, 5, 19, 11, 0)
+
+        match = match_plan_rows([row], [warmup, race])[4]
+
+        self.assertEqual(match.activity.activity_id, "race")
+        self.assertIn(HALF_MARATHON_RACE_REASON, match.reasons)
+        self.assertEqual(
+            [activity.activity_id for activity in match.alternatives], ["warmup"]
+        )
+
+    def test_half_marathon_plan_prefers_race_distance_to_warmup(self):
+        row = make_row(WorkoutType.RACE, day=19, planned_km=())
+        row.plan = "HM Dortmund"
+        warmup = make_activity("warmup", day=19, distance_km=2.96)
+        warmup.name = "Dortmund Laufen"
+        race = make_activity("race", day=19, distance_km=21.27)
+        race.name = "Dortmund Laufen"
+        race.start_local = datetime(2026, 5, 19, 11, 0)
+
+        match = match_plan_rows([row], [warmup, race])[4]
+
+        self.assertEqual(match.activity.activity_id, "race")
+        self.assertIn(HALF_MARATHON_RACE_REASON, match.reasons)
+
+    def test_half_marathon_distance_on_long_run_is_not_inferred_as_race(self):
+        row = make_row(WorkoutType.LONG_RUN, day=19, planned_km=(20.0,))
+        warmup = make_activity("warmup", day=19, distance_km=2.96)
+        warmup.name = "Dortmund Laufen"
+        warmup.start_local = datetime(2026, 5, 19, 10, 19)
+        long_run = make_activity("long-run", day=19, distance_km=21.27)
+        long_run.name = "Dortmund Laufen"
+        long_run.start_local = datetime(2026, 5, 19, 11, 0)
+
+        match = match_plan_rows([row], [warmup, long_run])[4]
+
+        self.assertEqual(match.activity.activity_id, "long-run")
+        self.assertNotIn(HALF_MARATHON_RACE_REASON, match.reasons)
 
     def test_activity_is_not_shifted_to_neighbor_day_when_same_day_plan_exists(self):
         activity = make_activity("same-day", day=19, distance_km=1.07)

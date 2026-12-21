@@ -22,6 +22,10 @@ class WorkoutClassifierTests(unittest.TestCase):
         types = classify_workout("Testlauf Wettkampf Porz 5km / 10km")
         self.assertEqual(types[0], WorkoutType.RACE)
 
+    def test_half_marathon_abbreviation_is_a_race(self):
+        types = classify_workout("HM Dortmund")
+        self.assertEqual(types, [WorkoutType.RACE])
+
     def test_intervals(self):
         types = classify_workout("3km einl.\n10x500m 1:30min TP 1:42min\n3km ausl.")
         self.assertIn(WorkoutType.INTERVALS, types)

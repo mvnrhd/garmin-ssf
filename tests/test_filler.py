@@ -71,6 +71,119 @@ def write_cache(directory, name):
 
 
 class FillerTests(unittest.TestCase):
+    def test_half_marathon_distance_and_warmup_are_formatted_as_a_race(self):
+        day = datetime(2026, 10, 3)
+        row = PlanRow(
+            row=16,
+            date=day,
+            week_number=40,
+            kind=RowKind.DAY,
+            plan="8km DL\nBAL 10x150m\nGym.",
+            content_kind=ContentKind.EMPTY,
+            workout_types=[
+                WorkoutType.INTERVALS,
+                WorkoutType.EASY_RUN,
+                WorkoutType.STRENGTH,
+            ],
+            planned_km=[8.0, 1.5],
+        )
+        plan = TrainingPlan(
+            path=Path("plan.xlsx"),
+            sheet_name="Tabelle1",
+            rows=[row],
+            weeks=[WeekBlock("40. KW.", 40, 16, 16)],
+        )
+        raw_activities = [
+            {
+                "activityId": 24589665277,
+                "activityName": "Dortmund Laufen",
+                "activityType": {"typeKey": "running"},
+                "startTimeLocal": "2026-10-03 11:00:02",
+                "distance": 21270,
+                "duration": 4986.194,
+                "averageSpeed": 4.267,
+                "averageHR": 172,
+            },
+            {
+                "activityId": 24589657941,
+                "activityName": "Dortmund Laufen",
+                "activityType": {"typeKey": "running"},
+                "startTimeLocal": "2026-10-03 10:19:56",
+                "distance": 2960,
+                "duration": 846.142,
+                "averageSpeed": 3.497,
+                "averageHR": 141,
+            },
+        ]
+        race_laps = [
+            GarminLap(1, 5015.33, 1133.753, 169, 181, 4.424, 226.04),
+            GarminLap(2, 5046.74, 1165.859, 176, 184, 4.329, 231.00),
+            GarminLap(3, 5016.71, 1186.983, 172, 185, 4.226, 236.63),
+            GarminLap(4, 5073.53, 1240.283, 173, 181, 4.091, 244.44),
+            GarminLap(5, 1120.97, 259.316, 170, 177, 4.323, 231.32),
+        ]
+        laps_by_id = {
+            "24589665277": race_laps,
+            "24589657941": [
+                GarminLap(1, 2959.36, 846.142, 141, 160, 3.497, 285.96)
+            ],
+        }
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = cache_path_for(day.date(), day.date(), directory)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(raw_activities), encoding="utf-8")
+            with patch(
+                "garmin_ssf.filler.load_cached_laps",
+                side_effect=lambda activity_id, _cache_dir: laps_by_id[
+                    str(activity_id)
+                ],
+            ):
+                fill = build_fill_plan(plan, cache_dir=directory)
+                hm_plan = TrainingPlan(
+                    path=Path("plan.xlsx"),
+                    sheet_name="Tabelle1",
+                    rows=[
+                        PlanRow(
+                            row=16,
+                            date=day,
+                            week_number=40,
+                            kind=RowKind.DAY,
+                            plan="HM Dortmund",
+                            content_kind=ContentKind.EMPTY,
+                            workout_types=[WorkoutType.RACE],
+                        )
+                    ],
+                    weeks=[WeekBlock("40. KW.", 40, 16, 16)],
+                )
+                hm_fill = build_fill_plan(hm_plan, cache_dir=directory)
+
+        result = next(
+            change.new
+            for change in fill.changes
+            if change.row == row.row and change.column == "D"
+        )
+        self.assertTrue(
+            result.startswith(
+                "Halbmarathon Dortmund · 21,27 km · 1:23:06 · 3:54/km · "
+                "HF 172; Splits:\n"
+            )
+        )
+        self.assertIn("5,02 km: 18:54 · 3:46/km · HF 169", result)
+        self.assertIn("5,07 km: 20:40 · 4:04/km · HF 173", result)
+        self.assertNotIn("2,96 km", result)
+        self.assertFalse(any(change.column == "C" for change in fill.changes))
+
+        hm_result = next(
+            change.new
+            for change in hm_fill.changes
+            if change.row == 16 and change.column == "D"
+        )
+        self.assertTrue(hm_result.startswith("HM Dortmund · 21,27 km · 1:23:06"))
+        self.assertIn("; Splits:\n", hm_result)
+        self.assertNotIn("2,96 km", hm_result)
+        self.assertNotIn("Abweichend vom Plan", hm_result)
+
     def test_bold_ranges_exclude_race_label_and_note(self):
         row = PlanRow(
             row=5,

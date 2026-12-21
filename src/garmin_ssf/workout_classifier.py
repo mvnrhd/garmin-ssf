@@ -8,7 +8,8 @@ WORKOUT_PATTERNS: list[tuple[WorkoutType, re.Pattern[str]]] = [
     (
         WorkoutType.RACE,
         re.compile(
-            r"(?:wettkampf|stadtlauf|silvesterlauf|testlauf|\bwk\b|rennen)",
+            r"(?:wettkampf|stadtlauf|silvesterlauf|testlauf|halbmarathon|"
+            r"\bmarathon\b|\bhm\b|\bwk\b|rennen)",
             re.IGNORECASE,
         ),
     ),

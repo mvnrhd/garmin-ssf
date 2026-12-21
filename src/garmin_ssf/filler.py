@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 
-from .activity_mapper import match_plan_rows
+from .activity_mapper import HALF_MARATHON_RACE_REASON, match_plan_rows
 from .branch_resolution import (
     BranchDecision,
     RACE_SCENARIO,
@@ -27,7 +27,7 @@ from .result_formatter import format_result
 from .workout_classifier import classify_workout, extract_planned_km
 
 RACE_TITLE_RE = re.compile(
-    r"\b(?:wettkampf|race|run|jump\s*(?:u\.|and|&)?\s*run|stadtlauf|marathon|"
+    r"\b(?:wettkampf|race|run|jump\s*(?:u\.|and|&)?\s*run|stadtlauf|hm|marathon|"
     r"halbmarathon|crosslauf|straßenlauf|strassenlauf|rennen|meisterschaft)\b",
     re.IGNORECASE,
 )
@@ -285,6 +285,35 @@ def _is_completed_race_title(row: PlanRow, match: ActivityMatch) -> bool:
     )
 
 
+def _inferred_race_title(activity) -> str:
+    activity_name = (activity.name or "").strip()
+    if RACE_TITLE_RE.search(activity_name):
+        return activity_name
+    location = re.sub(
+        r"\s+(?:laufen|running|run)$",
+        "",
+        activity_name,
+        flags=re.IGNORECASE,
+    ).strip()
+    return f"Halbmarathon {location}" if location else "Halbmarathon"
+
+
+def _format_row_as_inferred_race(
+    row: PlanRow, match: ActivityMatch
+) -> PlanRow:
+    if (
+        match.activity is None
+        or HALF_MARATHON_RACE_REASON not in match.reasons
+        or WorkoutType.RACE in row.workout_types
+    ):
+        return row
+    return replace(
+        row,
+        plan=_inferred_race_title(match.activity),
+        workout_types=[WorkoutType.RACE],
+    )
+
+
 def _rebuild_empty_result(row: PlanRow, note: str | None) -> CellChange | None:
     note_text = note.strip() if note and note.strip() else None
     if row.result == note_text:
@@ -403,6 +432,7 @@ def build_fill_plan(
                     changes.append(empty_result)
                 continue
 
+            result_row = _format_row_as_inferred_race(result_row, match)
             proposed_result = format_result(
                 result_row,
                 match,
@@ -492,6 +522,8 @@ def build_fill_plan(
                 plan=race_title,
                 workout_types=[WorkoutType.RACE],
             )
+        else:
+            result_row = _format_row_as_inferred_race(result_row, match)
 
         proposed_result = format_result(
             result_row,
