@@ -1,21 +1,15 @@
-import json
 import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
 
 from garmin_ssf.garmin_client import (
-    cache_path_for,
     fetch_activities,
     fetch_activity_laps,
-    find_cache_file,
     has_tokens,
     format_duration,
     format_km,
     format_pace,
-    laps_cache_path,
-    load_cached_activities,
-    load_cached_laps,
     parse_activity,
     parse_laps,
     token_file_path,
@@ -100,59 +94,18 @@ class GarminClientTests(unittest.TestCase):
             (store / "garmin_tokens.json").write_text("{}", encoding="utf-8")
             self.assertTrue(has_tokens(store))
 
-    def test_fetch_uses_cache_and_refresh(self):
-        with tempfile.TemporaryDirectory() as directory:
-            client = FakeClient([RAW_ACTIVITY])
-            start = date(2026, 5, 18)
-            end = date(2026, 5, 24)
+    def test_fetch_activities_always_queries_garmin(self):
+        client = FakeClient([RAW_ACTIVITY])
+        start = date(2026, 5, 18)
+        end = date(2026, 5, 24)
 
-            activities, path, source = fetch_activities(
-                client, start, end, cache_dir=directory
-            )
-            self.assertEqual(source, "garmin")
-            self.assertEqual(len(activities), 1)
-            self.assertEqual(client.calls, 1)
-            self.assertTrue(path.exists())
+        activities = fetch_activities(client, start, end)
+        self.assertEqual(len(activities), 1)
+        self.assertEqual(activities[0].activity_id, "123456789")
+        self.assertEqual(client.calls, 1)
 
-            cached = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(cached[0]["activityId"], 123456789)
-
-            fetch_activities(client, start, end, cache_dir=directory)
-            self.assertEqual(client.calls, 1)
-
-            fetch_activities(client, start, end, cache_dir=directory, refresh=True)
-            self.assertEqual(client.calls, 2)
-
-            expected = cache_path_for(start, end, directory)
-            self.assertEqual(path, expected)
-
-    def test_load_cached_activities(self):
-        with tempfile.TemporaryDirectory() as directory:
-            client = FakeClient([RAW_ACTIVITY])
-            start = date(2026, 5, 18)
-            end = date(2026, 5, 24)
-            fetch_activities(client, start, end, cache_dir=directory)
-
-            activities, path = load_cached_activities(start, end, directory)
-
-            self.assertEqual(path, cache_path_for(start, end, directory))
-            self.assertEqual(activities[0].activity_id, "123456789")
-
-    def test_find_cache_file_accepts_covering_range(self):
-        with tempfile.TemporaryDirectory() as directory:
-            broad_start = date(2026, 5, 11)
-            broad_end = date(2026, 5, 24)
-            broad = cache_path_for(broad_start, broad_end, directory)
-            broad.parent.mkdir(parents=True, exist_ok=True)
-            broad.write_text("[]", encoding="utf-8")
-
-            self.assertEqual(
-                find_cache_file(date(2026, 5, 18), date(2026, 5, 19), directory),
-                broad,
-            )
-            self.assertIsNone(
-                find_cache_file(date(2026, 5, 25), date(2026, 5, 25), directory)
-            )
+        fetch_activities(client, start, end)
+        self.assertEqual(client.calls, 2)
 
     def test_parse_laps(self):
         raw = {
@@ -177,25 +130,15 @@ class GarminClientTests(unittest.TestCase):
         self.assertAlmostEqual(laps[0].avg_pace_sec_per_km, 1000 / 4.95, places=2)
         self.assertEqual(laps[0].avg_power_w, 218.5)
 
-    def test_fetch_activity_laps_uses_cache_and_refresh(self):
-        with tempfile.TemporaryDirectory() as directory:
-            client = FakeClient([])
+    def test_fetch_activity_laps_always_queries_garmin(self):
+        client = FakeClient([])
 
-            laps, path, source = fetch_activity_laps(client, 123, cache_dir=directory)
+        laps = fetch_activity_laps(client, 123)
+        self.assertEqual(len(laps), 2)
+        self.assertEqual(client.calls, 1)
 
-            self.assertEqual(source, "garmin")
-            self.assertEqual(len(laps), 2)
-            self.assertEqual(path, laps_cache_path(123, directory))
-            self.assertEqual(client.calls, 1)
-
-            fetch_activity_laps(client, 123, cache_dir=directory)
-            self.assertEqual(client.calls, 1)
-
-            fetch_activity_laps(client, 123, cache_dir=directory, refresh=True)
-            self.assertEqual(client.calls, 2)
-
-            cached = load_cached_laps(123, directory)
-            self.assertEqual(len(cached), 2)
+        fetch_activity_laps(client, 123)
+        self.assertEqual(client.calls, 2)
 
 
 if __name__ == "__main__":

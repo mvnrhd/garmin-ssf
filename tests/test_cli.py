@@ -136,7 +136,6 @@ class FillDataTests(unittest.TestCase):
             notes=None,
             race=False,
             no_race=False,
-            cache_dir="cache",
         )
         output = io.StringIO()
 
@@ -146,7 +145,7 @@ class FillDataTests(unittest.TestCase):
                 cli, "_load_quote", return_value=("Keep going.", "A. Runner")
             ),
             patch.object(
-                cli, "_ensure_fill_data", return_value=("cache", "activities.json", 0, 0)
+                cli, "_fetch_plan_data", return_value=([], {})
             ),
             patch.object(cli, "build_fill_plan", return_value=fill_result),
             patch.object(cli, "_collect_activity_notes", return_value={}),
@@ -238,7 +237,6 @@ class FillDataTests(unittest.TestCase):
             notes=None,
             race=False,
             no_race=False,
-            cache_dir="cache",
         )
         fill_result = SimpleNamespace(
             changes=[],
@@ -251,8 +249,8 @@ class FillDataTests(unittest.TestCase):
             patch.object(cli, "_filtered", return_value=plan),
             patch.object(
                 cli,
-                "_ensure_fill_data",
-                return_value=("cache", "activities.json", 0, 0),
+                "_fetch_plan_data",
+                return_value=([], {}),
             ) as ensure_data,
             patch.object(cli, "build_fill_plan", return_value=fill_result) as build,
             patch.object(cli, "count_placeholder_fonts", return_value=0) as placeholders,
@@ -317,60 +315,32 @@ class FillDataTests(unittest.TestCase):
         self.assertEqual(notes, {8: "krank"})
         prompt.assert_called_once()
 
-    def test_missing_activity_cache_is_fetched_automatically(self):
+    def test_fill_data_is_fetched_fresh_from_garmin(self):
         plan = SimpleNamespace(rows=[])
-        args = SimpleNamespace(
-            refresh=False,
-            cache_dir="cache",
-            tokenstore=None,
-            email=None,
-        )
+        args = SimpleNamespace(tokenstore=None, email=None)
         session = SimpleNamespace(client=object())
-        cache_path = Path("cache/activities_2026-05-18_2026-05-24.json")
 
         with (
             patch.object(
                 cli, "plan_date_range", return_value=(date(2026, 5, 18), date(2026, 5, 24))
             ),
-            patch.object(cli, "find_cache_file", return_value=None),
             patch.object(cli, "_fill_session", return_value=session) as get_session,
             patch.object(
                 cli,
                 "fetch_activities",
-                return_value=([], cache_path, "garmin"),
+                return_value=[],
             ) as fetch,
             patch.object(cli, "match_plan_rows", return_value={}),
         ):
-            result = cli._ensure_fill_data(plan, args)
+            result = cli._fetch_plan_data(plan, args)
 
         get_session.assert_called_once_with(args)
         fetch.assert_called_once_with(
             session.client,
             date(2026, 5, 18),
             date(2026, 5, 24),
-            cache_dir="cache",
-            refresh=False,
         )
-        self.assertEqual(result, ("garmin", str(cache_path), 0, 0))
-
-    def test_existing_activity_cache_does_not_require_login(self):
-        plan = SimpleNamespace(rows=[])
-        args = SimpleNamespace(refresh=False, cache_dir="cache")
-        cache_path = Path("cache/activities_2026-05-18_2026-05-24.json")
-
-        with (
-            patch.object(
-                cli, "plan_date_range", return_value=(date(2026, 5, 18), date(2026, 5, 24))
-            ),
-            patch.object(cli, "find_cache_file", return_value=cache_path),
-            patch.object(cli, "load_cached_activities", return_value=([], cache_path)),
-            patch.object(cli, "_fill_session") as get_session,
-            patch.object(cli, "match_plan_rows", return_value={}),
-        ):
-            result = cli._ensure_fill_data(plan, args)
-
-        get_session.assert_not_called()
-        self.assertEqual(result, ("cache", str(cache_path), 0, 0))
+        self.assertEqual(result, ([], {}))
 
 
 if __name__ == "__main__":

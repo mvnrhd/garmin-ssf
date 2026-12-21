@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import json
 import os
-import re
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -17,8 +15,6 @@ from garminconnect.exceptions import (
 from .models import GarminActivity, GarminLap, GarminSession
 
 DEFAULT_TOKEN_DIR = ".garmin"
-DEFAULT_CACHE_DIR = Path("output") / "garmin"
-CACHE_NAME_RE = re.compile(r"^activities_(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})\.json$")
 
 GARMIN_ERRORS = (
     GarminConnectAuthenticationError,
@@ -102,7 +98,7 @@ def login_session(
     return GarminSession(client=client, tokenstore=Path(tokenstore), timezone=timezone)
 
 
-def open_cached_session(tokenstore: str | Path) -> GarminSession:
+def open_saved_session(tokenstore: str | Path) -> GarminSession:
     client = Garmin()
     try:
         status, _state = client.login(str(tokenstore))
@@ -216,118 +212,24 @@ def format_km(value: float | None) -> str:
     return f"{value:.2f}".replace(".", ",")
 
 
-def cache_path_for(start: date, end: date, cache_dir: str | Path) -> Path:
-    directory = Path(cache_dir).expanduser()
-    return directory / f"activities_{start.isoformat()}_{end.isoformat()}.json"
-
-
 def fetch_activities(
     client: object,
     start: date,
     end: date,
-    *,
-    cache_dir: str | Path = DEFAULT_CACHE_DIR,
-    refresh: bool = False,
-) -> tuple[list[GarminActivity], Path, str]:
-    path = cache_path_for(start, end, cache_dir)
-    source = "cache"
+) -> list[GarminActivity]:
+    try:
+        raw = client.get_activities_by_date(start.isoformat(), end.isoformat())
+    except GARMIN_ERRORS as error:
+        raise GarminToolError(_describe_error("Fetching activities", error)) from error
+    except AttributeError as error:
+        raise GarminToolError("Garmin client cannot fetch activities.") from error
 
-    if path.exists() and not refresh:
-        try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as error:
-            raise GarminToolError(f"Could not read activity cache: {error}") from error
-    else:
-        try:
-            raw = client.get_activities_by_date(start.isoformat(), end.isoformat())
-        except GARMIN_ERRORS as error:
-            raise GarminToolError(_describe_error("Fetching activities", error)) from error
-        except AttributeError as error:
-            raise GarminToolError("Garmin client cannot fetch activities.") from error
-
-        if isinstance(raw, dict):
-            raw = raw.get("activities", [])
-
-        path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            path.write_text(
-                json.dumps(raw, ensure_ascii=False, indent=2, sort_keys=True, default=str),
-                encoding="utf-8",
-            )
-        except OSError as error:
-            raise GarminToolError(f"Could not write activity cache: {error}") from error
-        source = "garmin"
+    if isinstance(raw, dict):
+        raw = raw.get("activities", [])
 
     activities = [parse_activity(item) for item in raw if isinstance(item, dict)]
     activities.sort(key=lambda item: item.start_local or datetime.min)
-    return activities, path, source
-
-
-def find_cache_file(
-    start: date,
-    end: date,
-    cache_dir: str | Path = DEFAULT_CACHE_DIR,
-) -> Path | None:
-    directory = Path(cache_dir).expanduser()
-    exact = cache_path_for(start, end, directory)
-    if exact.exists():
-        return exact
-    if not directory.exists():
-        return None
-
-    covering: list[tuple[int, Path]] = []
-    for candidate in directory.glob("activities_*.json"):
-        match = CACHE_NAME_RE.match(candidate.name)
-        if not match:
-            continue
-        try:
-            cached_start = date.fromisoformat(match.group(1))
-            cached_end = date.fromisoformat(match.group(2))
-        except ValueError:
-            continue
-        if cached_start <= start and cached_end >= end:
-            covering.append(((cached_end - cached_start).days, candidate))
-
-    if not covering:
-        return None
-    covering.sort(key=lambda item: item[0])
-    return covering[0][1]
-
-
-def load_cached_activities(
-    start: date,
-    end: date,
-    cache_dir: str | Path = DEFAULT_CACHE_DIR,
-) -> tuple[list[GarminActivity], Path]:
-    path = find_cache_file(start, end, cache_dir)
-    if path is None:
-        expected = cache_path_for(start, end, cache_dir)
-        raise GarminToolError(
-            f"No activity cache at {expected}. Run 'activities --from ... --to ...' first."
-        )
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
-        raise GarminToolError(f"Could not read activity cache: {error}") from error
-    return [parse_activity(item) for item in raw if isinstance(item, dict)], path
-
-
-def load_cached_laps(
-    activity_id: str | int,
-    cache_dir: str | Path = DEFAULT_CACHE_DIR,
-) -> list[GarminLap]:
-    path = laps_cache_path(activity_id, cache_dir)
-    if not path.exists():
-        return []
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return []
-    return parse_laps(raw)
-
-
-def laps_cache_path(activity_id: str | int, cache_dir: str | Path) -> Path:
-    return Path(cache_dir).expanduser() / f"activity_{activity_id}_laps.json"
+    return activities
 
 
 def parse_laps(raw: Any) -> list[GarminLap]:
@@ -381,34 +283,12 @@ def parse_laps(raw: Any) -> list[GarminLap]:
 def fetch_activity_laps(
     client: object,
     activity_id: str | int,
-    *,
-    cache_dir: str | Path = DEFAULT_CACHE_DIR,
-    refresh: bool = False,
-) -> tuple[list[GarminLap], Path, str]:
-    path = laps_cache_path(activity_id, cache_dir)
-    source = "cache"
+) -> list[GarminLap]:
+    try:
+        raw = client.get_activity_laps(str(activity_id))
+    except GARMIN_ERRORS as error:
+        raise GarminToolError(_describe_error("Fetching laps", error)) from error
+    except AttributeError as error:
+        raise GarminToolError("Garmin client cannot fetch laps.") from error
 
-    if path.exists() and not refresh:
-        try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as error:
-            raise GarminToolError(f"Could not read lap cache: {error}") from error
-    else:
-        try:
-            raw = client.get_activity_laps(str(activity_id))
-        except GARMIN_ERRORS as error:
-            raise GarminToolError(_describe_error("Fetching laps", error)) from error
-        except AttributeError as error:
-            raise GarminToolError("Garmin client cannot fetch laps.") from error
-
-        path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            path.write_text(
-                json.dumps(raw, ensure_ascii=False, indent=2, sort_keys=True, default=str),
-                encoding="utf-8",
-            )
-        except OSError as error:
-            raise GarminToolError(f"Could not write lap cache: {error}") from error
-        source = "garmin"
-
-    return parse_laps(raw), path, source
+    return parse_laps(raw)

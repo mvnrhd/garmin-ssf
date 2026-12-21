@@ -23,7 +23,6 @@ from .excel_writer import (
 )
 from .filler import build_fill_plan, is_race_label_only
 from .garmin_client import (
-    DEFAULT_CACHE_DIR,
     GarminToolError,
     fetch_activities,
     fetch_activity_laps,
@@ -31,13 +30,9 @@ from .garmin_client import (
     format_km,
     format_pace,
     has_tokens,
-    find_cache_file,
-    laps_cache_path,
-    load_cached_activities,
-    load_cached_laps,
     login_session,
     logout_tokenstore,
-    open_cached_session,
+    open_saved_session,
     resolve_tokenstore,
     token_file_path,
 )
@@ -217,7 +212,7 @@ def _fill_session(args):
     tokenstore = resolve_tokenstore(args.tokenstore)
     if has_tokens(tokenstore):
         try:
-            return open_cached_session(tokenstore)
+            return open_saved_session(tokenstore)
         except GarminToolError as error:
             if "Authentication failed" not in str(error):
                 raise
@@ -233,32 +228,13 @@ def _fill_session(args):
     return login_session(email, password, tokenstore, force=force)
 
 
-def _ensure_fill_data(plan, args) -> tuple[str, str, int, int]:
+def _fetch_plan_data(plan, args):
     start, end = plan_date_range(plan)
     if start is None or end is None:
         raise ValueError("No dated rows found for this plan")
 
-    session = None
-
-    def get_session():
-        nonlocal session
-        if session is None:
-            session = _fill_session(args)
-        return session
-
-    cache_path = None if args.refresh else find_cache_file(start, end, args.cache_dir)
-    if cache_path is not None:
-        activities, cache_path = load_cached_activities(start, end, args.cache_dir)
-        activity_source = "cache"
-    else:
-        activities, cache_path, activity_source = fetch_activities(
-            get_session().client,
-            start,
-            end,
-            cache_dir=args.cache_dir,
-            refresh=args.refresh,
-        )
-
+    client = _fill_session(args).client
+    activities = fetch_activities(client, start, end)
     matched = match_plan_rows(plan.rows, activities)
     activity_ids = []
     for match in matched.values():
@@ -271,30 +247,14 @@ def _ensure_fill_data(plan, args) -> tuple[str, str, int, int]:
         )
 
     unique_ids = list(dict.fromkeys(activity_ids))
-    laps_fetched = 0
-    laps_cached = 0
+    laps_by_id = {}
     for activity_id in unique_ids:
-        path = laps_cache_path(activity_id, args.cache_dir)
-        if path.exists() and not args.refresh:
-            laps_cached += 1
-            continue
         try:
-            client = get_session().client
-        except GarminToolError as error:
-            _status("warn", f"Garmin-Laps konnten nicht geladen werden: {error}")
-            break
-        try:
-            fetch_activity_laps(
-                client,
-                activity_id,
-                cache_dir=args.cache_dir,
-                refresh=args.refresh,
-            )
-            laps_fetched += 1
+            laps_by_id[activity_id] = fetch_activity_laps(client, activity_id)
         except GarminToolError as error:
             _status("warn", f"Laps für Aktivität {activity_id} nicht verfügbar: {error}")
 
-    return activity_source, str(cache_path), laps_fetched, laps_cached
+    return activities, laps_by_id
 
 
 def cmd_inspect(args: argparse.Namespace) -> int:
@@ -334,14 +294,12 @@ def cmd_inspect(args: argparse.Namespace) -> int:
 def cmd_preview(args: argparse.Namespace) -> int:
     shown = _filtered(args)
     matches = {}
-    cache_path = None
 
     if args.with_garmin:
-        start, end = plan_date_range(shown)
-        if start is None or end is None:
-            raise ValueError("No dated rows found for this preview")
-        activities, cache_path = load_cached_activities(start, end, args.cache_dir)
+        activities, laps_by_id = _fetch_plan_data(shown, args)
         matches = match_plan_rows(shown.rows, activities)
+    else:
+        laps_by_id = {}
 
     actions = []
     for row in shown.rows:
@@ -350,21 +308,23 @@ def cmd_preview(args: argparse.Namespace) -> int:
         elif args.with_garmin:
             match = matches.get(row.row)
             proposed = (
-                format_result(row, match, laps=[]) if match else "nicht gefunden"
+                format_result(row, match, laps_by_id=laps_by_id)
+                if match
+                else "nicht gefunden"
             )
             actions.append("REVIEW" if "nicht gefunden" in proposed else "PROPOSE")
         else:
             actions.append(ACTION_BY_CONTENT[row.content_kind])
 
     counts = Counter(actions)
-    mode = "OFFLINE + cached Garmin" if args.with_garmin else "OFFLINE"
+    mode = "Garmin Connect" if args.with_garmin else "OFFLINE"
     _section("Preview", leading_blank=False)
     _field("Mode", mode)
     _field("Writes", "none")
     _field("File", shown.path)
     _field("Weeks", ", ".join(str(b.week_number) for b in shown.weeks) or "-")
-    if cache_path:
-        _field("Cache", cache_path)
+    if args.with_garmin:
+        _field("Activities", len(activities))
     _field(
         "Actions",
         " | ".join(f"{key} {value}" for key, value in sorted(counts.items())) or "-",
@@ -378,17 +338,9 @@ def cmd_preview(args: argparse.Namespace) -> int:
             if match is None:
                 detail = "nicht gefunden"
             else:
-                lap_map = {}
-                if match.activity:
-                    lap_map[match.activity.activity_id] = load_cached_laps(
-                        match.activity.activity_id, args.cache_dir
-                    )
-                for activity in match.alternatives:
-                    if activity.activity_id and activity.activity_id not in lap_map:
-                        lap_map[activity.activity_id] = load_cached_laps(
-                            activity.activity_id, args.cache_dir
-                        )
-                detail = _short(format_result(row, match, laps_by_id=lap_map), 60)
+                detail = _short(
+                    format_result(row, match, laps_by_id=laps_by_id), 60
+                )
         else:
             detail = _short(row.result)
 
@@ -505,16 +457,9 @@ def cmd_fill(args: argparse.Namespace) -> int:
         for row in shown.rows
     )
     if has_fillable_rows:
-        activity_source, activity_cache, laps_fetched, laps_cached = (
-            _ensure_fill_data(shown, args)
-        )
+        activities, laps_by_id = _fetch_plan_data(shown, args)
     else:
-        activity_source, activity_cache, laps_fetched, laps_cached = (
-            "none",
-            "-",
-            0,
-            0,
-        )
+        activities, laps_by_id = [], {}
     scenario = None
     if args.race:
         scenario = RACE_SCENARIO
@@ -524,7 +469,8 @@ def cmd_fill(args: argparse.Namespace) -> int:
     def build(notes: dict[int, str | None] | None = None):
         return build_fill_plan(
             shown,
-            cache_dir=args.cache_dir,
+            activities=activities,
+            laps_by_id=laps_by_id,
             scenario_override=scenario,
             notes=notes,
         )
@@ -565,8 +511,11 @@ def cmd_fill(args: argparse.Namespace) -> int:
     _field("Weeks", weeks)
     if future_rows:
         _field("Future", f"{future_rows} row(s) left unchanged")
-    _field("Garmin", f"activities: {activity_source} ({activity_cache})")
-    _field("Laps", f"{laps_fetched} fetched | {laps_cached} cached")
+    _field(
+        "Garmin",
+        "fetched from Garmin Connect" if has_fillable_rows else "not needed",
+    )
+    _field("Laps", f"{len(laps_by_id)} activity lap set(s) fetched")
     _field("Activities", fill_plan.activity_count)
     _field("Changes", f"{len(fill_plan.changes)} cell(s)")
     _field("Formatting", f"{format_count} placeholder font(s) -> black")
@@ -695,22 +644,14 @@ def _activity_range(args: argparse.Namespace) -> tuple[date, date]:
 
 
 def cmd_activities(args: argparse.Namespace) -> int:
-    tokenstore = resolve_tokenstore(args.tokenstore)
     start, end = _activity_range(args)
-    session = open_cached_session(tokenstore)
-    activities, cache_path, source = fetch_activities(
-        session.client,
-        start,
-        end,
-        cache_dir=args.cache_dir,
-        refresh=args.refresh,
-    )
+    session = _fill_session(args)
+    activities = fetch_activities(session.client, start, end)
 
     _section("Garmin activities", leading_blank=False)
-    _field("Tokens", token_file_path(tokenstore))
+    _field("Tokens", token_file_path(session.tokenstore))
     _field("Timezone", session.timezone or "unknown")
     _field("Range", f"{start.isoformat()} -> {end.isoformat()}")
-    _field("Cache", f"{cache_path} ({source})")
     _field("Activities", len(activities))
     print("\nID          DATE        TYPE       NAME                  DISTANCE  DURATION  HR    PACE")
     for activity in activities:
@@ -726,20 +667,15 @@ def cmd_activities(args: argparse.Namespace) -> int:
         )
 
     if args.with_laps:
-        print("\nID          LAPS  SOURCE   CACHE")
+        print("\nID          LAPS")
         for activity in activities:
             if not activity.activity_id:
                 continue
             try:
-                laps, lap_path, lap_source = fetch_activity_laps(
-                    session.client,
-                    activity.activity_id,
-                    cache_dir=args.cache_dir,
-                    refresh=args.refresh,
-                )
+                laps = fetch_activity_laps(session.client, activity.activity_id)
                 print(
                     f"{_short(activity.activity_id, 10):<10} "
-                    f"{len(laps):>4}  {lap_source:<7} {lap_path}"
+                    f"{len(laps):>4}"
                 )
             except GarminToolError as error:
                 _status(
@@ -761,7 +697,9 @@ def build_parser() -> argparse.ArgumentParser:
     _add_plan_arguments(inspect_parser)
     inspect_parser.set_defaults(func=cmd_inspect)
 
-    preview_parser = subparsers.add_parser("preview", help="Show offline change candidates")
+    preview_parser = subparsers.add_parser(
+        "preview", help="Show proposed changes without writing"
+    )
     _add_plan_arguments(preview_parser)
     preview_parser.add_argument(
         "--offline",
@@ -771,15 +709,14 @@ def build_parser() -> argparse.ArgumentParser:
     preview_parser.add_argument(
         "--with-garmin",
         action="store_true",
-        help="Use cached Garmin activities to propose result cells",
+        help="Fetch Garmin activities and laps to propose result cells",
     )
-    preview_parser.add_argument(
-        "--cache-dir", default=str(DEFAULT_CACHE_DIR), help="Activity cache directory"
-    )
+    preview_parser.add_argument("--email", help="Garmin email (or GARMIN_EMAIL)")
+    preview_parser.add_argument("--tokenstore", help="Token directory or JSON path")
     preview_parser.set_defaults(func=cmd_preview)
 
     fill_parser = subparsers.add_parser(
-        "fill", help="Fill the Excel training plan; fetch missing Garmin data"
+        "fill", help="Fill the Excel training plan using current Garmin data"
     )
     _add_plan_arguments(fill_parser)
     scenario_group = fill_parser.add_mutually_exclusive_group()
@@ -820,14 +757,6 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Skip prompts for activities and missed workouts; still apply --notes/--race-note to race rows",
     )
-    fill_parser.add_argument(
-        "--cache-dir", default=str(DEFAULT_CACHE_DIR), help="Activity cache directory"
-    )
-    fill_parser.add_argument(
-        "--refresh",
-        action="store_true",
-        help="Fetch activities and laps from Garmin even when cached",
-    )
     fill_parser.add_argument("--email", help="Garmin email (or GARMIN_EMAIL)")
     fill_parser.add_argument("--tokenstore", help="Token directory or JSON path")
     fill_parser.set_defaults(func=cmd_fill)
@@ -842,7 +771,7 @@ def build_parser() -> argparse.ArgumentParser:
     logout_parser.set_defaults(func=cmd_logout)
 
     activities_parser = subparsers.add_parser(
-        "activities", help="Fetch and cache Garmin activities for a date range"
+        "activities", help="Fetch Garmin activities for a date range"
     )
     activities_parser.add_argument("--plan", help="Derive the date range from this Excel plan")
     activities_parser.add_argument("--sheet", default=DEFAULT_SHEET, help="Worksheet name")
@@ -850,17 +779,12 @@ def build_parser() -> argparse.ArgumentParser:
     activities_parser.add_argument("--from", dest="date_from", type=_parse_date, help="YYYY-MM-DD")
     activities_parser.add_argument("--to", dest="date_to", type=_parse_date, help="YYYY-MM-DD")
     activities_parser.add_argument("--tokenstore", help="Token directory or JSON path")
-    activities_parser.add_argument(
-        "--cache-dir", default=str(DEFAULT_CACHE_DIR), help="Raw JSON cache directory"
-    )
-    activities_parser.add_argument(
-        "--refresh", action="store_true", help="Ignore cache and fetch from Garmin"
-    )
+    activities_parser.add_argument("--email", help="Garmin email (or GARMIN_EMAIL)")
     activities_parser.add_argument(
         "--laps",
         dest="with_laps",
         action="store_true",
-        help="Also fetch and cache lap data for each activity",
+        help="Also fetch lap data for each activity",
     )
     activities_parser.set_defaults(func=cmd_activities)
 

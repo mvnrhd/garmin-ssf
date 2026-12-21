@@ -1,4 +1,3 @@
-import json
 import tempfile
 import unittest
 from datetime import date, datetime, timedelta
@@ -6,7 +5,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from garmin_ssf.filler import _result_bold_ranges, build_fill_plan
-from garmin_ssf.garmin_client import cache_path_for
 from garmin_ssf.models import (
     ActivityMatch,
     BranchGroup,
@@ -52,22 +50,19 @@ def make_plan(result, content_kind, workout=WorkoutType.RACE, plan="Silvesterlau
     )
 
 
-def write_cache(directory, name):
-    raw = [
-        {
-            "activityId": 1,
-            "activityName": name,
-            "activityType": {"typeKey": "running"},
-            "startTimeLocal": "2026-05-18 10:00:00",
-            "distance": 10000,
-            "duration": 2400,
-            "averageSpeed": 4.17,
-            "averageHR": 155,
-        }
-    ]
-    path = cache_path_for(datetime(2026, 5, 18).date(), datetime(2026, 5, 18).date(), directory)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(raw), encoding="utf-8")
+def make_activity(name, activity_id="1"):
+    return GarminActivity(
+        activity_id=str(activity_id),
+        name=name,
+        activity_type="running",
+        start_local=datetime(2026, 5, 18, 10),
+        distance_km=10,
+        duration_seconds=2400,
+        avg_hr=155,
+        max_hr=175,
+        avg_pace_sec_per_km=240,
+        elevation_gain=0,
+    )
 
 
 class FillerTests(unittest.TestCase):
@@ -110,7 +105,7 @@ class FillerTests(unittest.TestCase):
             ],
         )
 
-        fill = build_fill_plan(plan, cache_dir="unused-cache")
+        fill = build_fill_plan(plan)
 
         self.assertEqual(fill.changes, [])
         self.assertEqual(fill.decisions, [])
@@ -207,12 +202,24 @@ class FillerTests(unittest.TestCase):
             },
         ]
 
-        with tempfile.TemporaryDirectory() as directory:
-            path = cache_path_for(saturday.date(), sunday.date(), directory)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(activities), encoding="utf-8")
-
-            fill = build_fill_plan(plan, cache_dir=directory)
+        fill = build_fill_plan(
+            plan,
+            activities=[
+                GarminActivity(
+                    activity_id=str(item["activityId"]),
+                    name=item["activityName"],
+                    activity_type="running",
+                    start_local=datetime.fromisoformat(item["startTimeLocal"]),
+                    distance_km=item["distance"] / 1000,
+                    duration_seconds=item["duration"],
+                    avg_hr=item["averageHR"],
+                    max_hr=None,
+                    avg_pace_sec_per_km=1000 / item["averageSpeed"],
+                    elevation_gain=0,
+                )
+                for item in activities
+            ],
+        )
 
         changes = {(change.row, change.column): change for change in fill.changes}
         self.assertEqual(changes[(65, "C")].new, sunday_plan)
@@ -279,34 +286,39 @@ class FillerTests(unittest.TestCase):
             ],
         }
 
-        with tempfile.TemporaryDirectory() as directory:
-            path = cache_path_for(day.date(), day.date(), directory)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(raw_activities), encoding="utf-8")
-            with patch(
-                "garmin_ssf.filler.load_cached_laps",
-                side_effect=lambda activity_id, _cache_dir: laps_by_id[
-                    str(activity_id)
-                ],
-            ):
-                fill = build_fill_plan(plan, cache_dir=directory)
-                hm_plan = TrainingPlan(
-                    path=Path("plan.xlsx"),
-                    sheet_name="Tabelle1",
-                    rows=[
-                        PlanRow(
-                            row=16,
-                            date=day,
-                            week_number=40,
-                            kind=RowKind.DAY,
-                            plan="HM Dortmund",
-                            content_kind=ContentKind.EMPTY,
-                            workout_types=[WorkoutType.RACE],
-                        )
-                    ],
-                    weeks=[WeekBlock("40. KW.", 40, 16, 16)],
+        activities = [
+            GarminActivity(
+                activity_id=str(item["activityId"]),
+                name=item["activityName"],
+                activity_type="running",
+                start_local=datetime.fromisoformat(item["startTimeLocal"]),
+                distance_km=item["distance"] / 1000,
+                duration_seconds=item["duration"],
+                avg_hr=item["averageHR"],
+                max_hr=None,
+                avg_pace_sec_per_km=1000 / item["averageSpeed"],
+                elevation_gain=0,
+            )
+            for item in raw_activities
+        ]
+        fill = build_fill_plan(plan, activities=activities, laps_by_id=laps_by_id)
+        hm_plan = TrainingPlan(
+            path=Path("plan.xlsx"),
+            sheet_name="Tabelle1",
+            rows=[
+                PlanRow(
+                    row=16,
+                    date=day,
+                    week_number=40,
+                    kind=RowKind.DAY,
+                    plan="HM Dortmund",
+                    content_kind=ContentKind.EMPTY,
+                    workout_types=[WorkoutType.RACE],
                 )
-                hm_fill = build_fill_plan(hm_plan, cache_dir=directory)
+            ],
+            weeks=[WeekBlock("40. KW.", 40, 16, 16)],
+        )
+        hm_fill = build_fill_plan(hm_plan, activities=activities, laps_by_id=laps_by_id)
 
         result = next(
             change.new
@@ -398,7 +410,7 @@ class FillerTests(unittest.TestCase):
 
     def test_fill_marks_single_effort_and_repeats_bold(self):
         with tempfile.TemporaryDirectory() as directory:
-            write_cache(directory, "Bonn Laufen")
+            activities = [make_activity("Bonn Laufen")]
             row = PlanRow(
                 row=5,
                 date=datetime(2026, 5, 18),
@@ -420,8 +432,11 @@ class FillerTests(unittest.TestCase):
                 GarminLap(3, 2000, 449, 180, 185, 4.45, 225),
             ]
 
-            with patch("garmin_ssf.filler.load_cached_laps", return_value=laps):
-                fill = build_fill_plan(plan, cache_dir=directory)
+            fill = build_fill_plan(
+                plan,
+                activities=activities,
+                laps_by_id={"1": laps},
+            )
 
             result_change = next(
                 change for change in fill.changes if change.column == "D"
@@ -440,7 +455,7 @@ class FillerTests(unittest.TestCase):
 
     def test_fill_reformats_existing_interval_result_without_force(self):
         with tempfile.TemporaryDirectory() as directory:
-            write_cache(directory, "Bonn Laufen")
+            activities = [make_activity("Bonn Laufen")]
             value = (
                 "EL: 2,53 km\n"
                 "4000: 15:25 – 2x2000: 7:34, 7:29\n"
@@ -469,11 +484,12 @@ class FillerTests(unittest.TestCase):
                 GarminLap(3, 2000, 449, 180, 185, 4.45, 225),
             ]
 
-            with (
-                patch("garmin_ssf.filler.load_cached_laps", return_value=laps),
-                patch("garmin_ssf.filler.format_result", return_value=value),
-            ):
-                fill = build_fill_plan(plan, cache_dir=directory)
+            with patch("garmin_ssf.filler.format_result", return_value=value):
+                fill = build_fill_plan(
+                    plan,
+                    activities=activities,
+                    laps_by_id={"1": laps},
+                )
 
             result_change = next(
                 change for change in fill.changes if change.column == "D"
@@ -494,13 +510,13 @@ class FillerTests(unittest.TestCase):
 
     def test_race_scenario_keeps_race_plan(self):
         with tempfile.TemporaryDirectory() as directory:
-            write_cache(directory, "Silvesterlauf 2026")
+            activities = [make_activity("Silvesterlauf 2026")]
             plan = make_plan(
                 "(kann auch mit GPS gemacht werden):\n3km einl.",
                 ContentKind.ALTERNATIVE,
             )
 
-            fill = build_fill_plan(plan, cache_dir=directory)
+            fill = build_fill_plan(plan, activities=activities)
 
             self.assertEqual(fill.decisions[0].scenario, "race")
             c_changes = [change for change in fill.changes if change.column == "C"]
@@ -510,13 +526,13 @@ class FillerTests(unittest.TestCase):
 
     def test_no_race_scenario_moves_alternative_to_plan(self):
         with tempfile.TemporaryDirectory() as directory:
-            write_cache(directory, "8km GA2DL")
+            activities = [make_activity("8km GA2DL")]
             plan = make_plan(
                 "(kann auch mit GPS gemacht werden):\n3km einl.\n8km GA2DL",
                 ContentKind.ALTERNATIVE,
             )
 
-            fill = build_fill_plan(plan, cache_dir=directory)
+            fill = build_fill_plan(plan, activities=activities)
 
             self.assertEqual(fill.decisions[0].scenario, "no_race")
             c_changes = [change for change in fill.changes if change.column == "C"]
@@ -524,13 +540,6 @@ class FillerTests(unittest.TestCase):
 
     def test_no_race_scenario_updates_plan_even_without_activity(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = cache_path_for(
-                datetime(2026, 5, 18).date(),
-                datetime(2026, 5, 18).date(),
-                directory,
-            )
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("[]", encoding="utf-8")
             alternative = "(kann auch mit GPS gemacht werden):\n3km einl.\n8km GA2DL"
             plan = make_plan(
                 alternative,
@@ -538,7 +547,7 @@ class FillerTests(unittest.TestCase):
                 plan="15km DL",
             )
 
-            fill = build_fill_plan(plan, cache_dir=directory)
+            fill = build_fill_plan(plan)
 
             c_changes = [change for change in fill.changes if change.column == "C"]
             d_changes = [change for change in fill.changes if change.column == "D"]
@@ -615,16 +624,8 @@ class FillerTests(unittest.TestCase):
             ),
         }
 
-        with tempfile.TemporaryDirectory() as directory:
-            with (
-                patch(
-                    "garmin_ssf.filler.load_cached_activities",
-                    return_value=([], None),
-                ),
-                patch("garmin_ssf.filler.match_plan_rows", return_value=matches),
-                patch("garmin_ssf.filler.load_cached_laps", return_value=[]),
-            ):
-                fill = build_fill_plan(plan, cache_dir=directory)
+        with patch("garmin_ssf.filler.match_plan_rows", return_value=matches):
+            fill = build_fill_plan(plan)
 
         self.assertEqual(fill.decisions[0].scenario, "race")
         changes = {(change.row, change.column): change for change in fill.changes}
@@ -688,16 +689,8 @@ class FillerTests(unittest.TestCase):
             )
         }
 
-        with tempfile.TemporaryDirectory() as directory:
-            with (
-                patch(
-                    "garmin_ssf.filler.load_cached_activities",
-                    return_value=([], None),
-                ),
-                patch("garmin_ssf.filler.match_plan_rows", return_value=matches),
-                patch("garmin_ssf.filler.load_cached_laps", return_value=[]),
-            ):
-                fill = build_fill_plan(plan, cache_dir=directory)
+        with patch("garmin_ssf.filler.match_plan_rows", return_value=matches):
+            fill = build_fill_plan(plan)
 
         changes = {(change.row, change.column): change for change in fill.changes}
         self.assertEqual(changes[(64, "C")].new, "Wettkampf Nippeser Geländelauf")
@@ -706,10 +699,10 @@ class FillerTests(unittest.TestCase):
 
     def test_existing_result_is_refreshed_by_default(self):
         with tempfile.TemporaryDirectory() as directory:
-            write_cache(directory, "Silvesterlauf 2026")
+            activities = [make_activity("Silvesterlauf 2026")]
             plan = make_plan("10,00 km · 4:00/km · HF 155", ContentKind.RESULT)
 
-            fill = build_fill_plan(plan, cache_dir=directory)
+            fill = build_fill_plan(plan, activities=activities)
 
             d_changes = [change for change in fill.changes if change.column == "D"]
             self.assertEqual(len(d_changes), 1)
@@ -717,14 +710,14 @@ class FillerTests(unittest.TestCase):
 
     def test_race_title_alone_is_replaced_with_garmin_result(self):
         with tempfile.TemporaryDirectory() as directory:
-            write_cache(directory, "Brühl Laufen")
+            activities = [make_activity("Brühl Laufen")]
             plan = make_plan(
                 "Brühler Stadtlauf 5km",
                 ContentKind.RESULT,
                 plan="Brühler Stadtlauf 5km",
             )
 
-            fill = build_fill_plan(plan, cache_dir=directory)
+            fill = build_fill_plan(plan, activities=activities)
 
             d_changes = [change for change in fill.changes if change.column == "D"]
             self.assertEqual(len(d_changes), 1)
@@ -732,148 +725,124 @@ class FillerTests(unittest.TestCase):
             self.assertIn("4:00/km", d_changes[0].new)
 
     def test_unrun_race_title_is_cleared_when_no_activity_exists(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = cache_path_for(
-                datetime(2026, 5, 18).date(),
-                datetime(2026, 5, 18).date(),
-                directory,
-            )
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("[]", encoding="utf-8")
-            for label in (
-                "Wettkampf Musterstadt 5000m",
-                "Brühler Stadtlauf 5km",
-                "Marathon Köln",
-            ):
-                with self.subTest(label=label):
-                    plan = make_plan(
-                        label,
-                        ContentKind.UNKNOWN,
-                        workout=WorkoutType.UNKNOWN,
-                        plan="",
-                    )
-                    plan.rows[0].branch_hint = None
-                    plan.rows[0].branch_group = None
-                    plan.branches = []
+        for label in (
+            "Wettkampf Musterstadt 5000m",
+            "Brühler Stadtlauf 5km",
+            "Marathon Köln",
+        ):
+            with self.subTest(label=label):
+                plan = make_plan(
+                    label,
+                    ContentKind.UNKNOWN,
+                    workout=WorkoutType.UNKNOWN,
+                    plan="",
+                )
+                plan.rows[0].branch_hint = None
+                plan.rows[0].branch_group = None
+                plan.branches = []
 
-                    fill = build_fill_plan(plan, cache_dir=directory)
+                fill = build_fill_plan(plan)
 
-                    d_changes = [
-                        change for change in fill.changes if change.column == "D"
-                    ]
-                    self.assertEqual(len(d_changes), 1)
-                    self.assertEqual(d_changes[0].old, label)
-                    self.assertIsNone(d_changes[0].new)
-                    self.assertEqual(d_changes[0].reason, "clear")
+                d_changes = [
+                    change for change in fill.changes if change.column == "D"
+                ]
+                self.assertEqual(len(d_changes), 1)
+                self.assertEqual(d_changes[0].old, label)
+                self.assertIsNone(d_changes[0].new)
+                self.assertEqual(d_changes[0].reason, "clear")
 
     def test_stale_result_is_cleared_when_no_activity_exists(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = cache_path_for(
-                datetime(2026, 5, 18).date(),
-                datetime(2026, 5, 18).date(),
-                directory,
-            )
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("[]", encoding="utf-8")
-            plan = make_plan(
-                "10,00 km · 4:00/km · HF 155",
-                ContentKind.RESULT,
-                workout=WorkoutType.EASY_RUN,
-                plan="10km DL",
-            )
-            plan.rows[0].branch_hint = None
-            plan.rows[0].branch_group = None
-            plan.branches = []
+        plan = make_plan(
+            "10,00 km · 4:00/km · HF 155",
+            ContentKind.RESULT,
+            workout=WorkoutType.EASY_RUN,
+            plan="10km DL",
+        )
+        plan.rows[0].branch_hint = None
+        plan.rows[0].branch_group = None
+        plan.branches = []
 
-            fill = build_fill_plan(plan, cache_dir=directory)
+        fill = build_fill_plan(plan)
 
-            d_changes = [change for change in fill.changes if change.column == "D"]
-            self.assertEqual(len(d_changes), 1)
-            self.assertIsNone(d_changes[0].new)
+        d_changes = [change for change in fill.changes if change.column == "D"]
+        self.assertEqual(len(d_changes), 1)
+        self.assertIsNone(d_changes[0].new)
 
     def test_plan_text_moves_only_when_its_weekly_condition_is_met(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = cache_path_for(
-                datetime(2026, 6, 22).date(),
-                datetime(2026, 6, 28).date(),
-                directory,
-            )
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("[]", encoding="utf-8")
-            cases = [
-                ("Wenn Dortmund", False),
-                ("Wenn kein Wettkampf", True),
-            ]
-            for condition, should_transfer in cases:
-                with self.subTest(condition=condition):
-                    branch_row = PlanRow(
-                        row=43,
-                        date=datetime(2026, 6, 22),
+        cases = [
+            ("Wenn Dortmund", False),
+            ("Wenn kein Wettkampf", True),
+        ]
+        for condition, should_transfer in cases:
+            with self.subTest(condition=condition):
+                branch_row = PlanRow(
+                    row=43,
+                    date=datetime(2026, 6, 22),
+                    week_number=26,
+                    kind=RowKind.DAY,
+                    plan="10km DL",
+                    result=f"{condition}\n3km einl.",
+                    content_kind=ContentKind.ALTERNATIVE,
+                    workout_types=[WorkoutType.EASY_RUN],
+                    branch_hint=condition,
+                    branch_group=1,
+                )
+                rows = [
+                    branch_row,
+                    PlanRow(
+                        row=44,
+                        date=datetime(2026, 6, 23),
                         week_number=26,
                         kind=RowKind.DAY,
-                        plan="10km DL",
-                        result=f"{condition}\n3km einl.",
-                        content_kind=ContentKind.ALTERNATIVE,
-                        workout_types=[WorkoutType.EASY_RUN],
-                        branch_hint=condition,
-                        branch_group=1,
-                    )
-                    rows = [
-                        branch_row,
-                        PlanRow(
-                            row=44,
-                            date=datetime(2026, 6, 23),
-                            week_number=26,
-                            kind=RowKind.DAY,
-                            plan="15km DL (Puls 145-155)\nGym.",
-                            result="8km DL (Puls 145-155)\nGym.",
-                            content_kind=ContentKind.RESULT,
-                            workout_types=[
-                                WorkoutType.EASY_RUN,
-                                WorkoutType.STRENGTH,
-                            ],
-                        ),
-                        PlanRow(
-                            row=49,
-                            date=datetime(2026, 6, 28),
-                            week_number=26,
-                            kind=RowKind.DAY,
-                            plan="3+15+3km DL\nGym.",
-                            result="12km DL (<150)\n5x100m Steig.\nGym.",
-                            content_kind=ContentKind.RESULT,
-                            workout_types=[WorkoutType.LONG_RUN],
-                        ),
-                    ]
-                    plan = TrainingPlan(
-                        path=Path("plan.xlsx"),
-                        sheet_name="Tabelle1",
-                        rows=rows,
-                        weeks=[WeekBlock("26. KW.", 26, 43, 49)],
-                        branches=[
-                            BranchGroup(
-                                id=1,
-                                week_number=26,
-                                rows=[43],
-                                date=branch_row.date,
-                                evidence=condition,
-                            )
+                        plan="15km DL (Puls 145-155)\nGym.",
+                        result="8km DL (Puls 145-155)\nGym.",
+                        content_kind=ContentKind.RESULT,
+                        workout_types=[
+                            WorkoutType.EASY_RUN,
+                            WorkoutType.STRENGTH,
                         ],
-                    )
+                    ),
+                    PlanRow(
+                        row=49,
+                        date=datetime(2026, 6, 28),
+                        week_number=26,
+                        kind=RowKind.DAY,
+                        plan="3+15+3km DL\nGym.",
+                        result="12km DL (<150)\n5x100m Steig.\nGym.",
+                        content_kind=ContentKind.RESULT,
+                        workout_types=[WorkoutType.LONG_RUN],
+                    ),
+                ]
+                plan = TrainingPlan(
+                    path=Path("plan.xlsx"),
+                    sheet_name="Tabelle1",
+                    rows=rows,
+                    weeks=[WeekBlock("26. KW.", 26, 43, 49)],
+                    branches=[
+                        BranchGroup(
+                            id=1,
+                            week_number=26,
+                            rows=[43],
+                            date=branch_row.date,
+                            evidence=condition,
+                        )
+                    ],
+                )
 
-                    fill = build_fill_plan(plan, cache_dir=directory)
-                    changes = {
-                        (change.row, change.column): change
-                        for change in fill.changes
-                    }
-                    self.assertEqual(fill.decisions[0].scenario, "no_race")
-                    for row_number, original in ((44, rows[1]), (49, rows[2])):
-                        c_change = changes.get((row_number, "C"))
-                        if should_transfer:
-                            self.assertIsNotNone(c_change)
-                            self.assertEqual(c_change.new, original.result)
-                        else:
-                            self.assertIsNone(c_change)
-                        self.assertIsNone(changes[(row_number, "D")].new)
+                fill = build_fill_plan(plan)
+                changes = {
+                    (change.row, change.column): change
+                    for change in fill.changes
+                }
+                self.assertEqual(fill.decisions[0].scenario, "no_race")
+                for row_number, original in ((44, rows[1]), (49, rows[2])):
+                    c_change = changes.get((row_number, "C"))
+                    if should_transfer:
+                        self.assertIsNotNone(c_change)
+                        self.assertEqual(c_change.new, original.result)
+                    else:
+                        self.assertIsNone(c_change)
+                    self.assertIsNone(changes[(row_number, "D")].new)
 
     def test_transferred_workout_plan_controls_result_formatting(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -940,16 +909,12 @@ class FillerTests(unittest.TestCase):
                 GarminLap(2, 300, 61, 126, 130, 4.92, 203),
             ]
 
-            with (
-                patch(
-                    "garmin_ssf.filler.load_cached_activities",
-                    return_value=([], None),
-                ),
-                patch("garmin_ssf.filler.match_plan_rows", return_value=matches),
-                patch("garmin_ssf.filler.load_cached_laps", return_value=laps),
-            ):
+            with patch("garmin_ssf.filler.match_plan_rows", return_value=matches):
                 fill = build_fill_plan(
-                    plan, cache_dir=directory, scenario_override="race"
+                    plan,
+                    activities=[],
+                    laps_by_id={"activity": laps},
+                    scenario_override="race",
                 )
 
             changes = {(change.row, change.column): change for change in fill.changes}
@@ -959,76 +924,54 @@ class FillerTests(unittest.TestCase):
             self.assertNotIn(DEVIATION_MARKER, changes[(5, "D")].new)
 
     def test_note_is_written_for_planned_workout_without_activity(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = cache_path_for(
-                datetime(2026, 5, 18).date(),
-                datetime(2026, 5, 18).date(),
-                directory,
-            )
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("[]", encoding="utf-8")
-            plan = make_plan(
-                None,
-                ContentKind.EMPTY,
-                workout=WorkoutType.EASY_RUN,
-                plan="10km DL",
-            )
-            plan.rows[0].branch_hint = None
-            plan.rows[0].branch_group = None
-            plan.branches = []
+        plan = make_plan(
+            None,
+            ContentKind.EMPTY,
+            workout=WorkoutType.EASY_RUN,
+            plan="10km DL",
+        )
+        plan.rows[0].branch_hint = None
+        plan.rows[0].branch_group = None
+        plan.branches = []
 
-            fill = build_fill_plan(
-                plan,
-                cache_dir=directory,
-                notes={5: "krank"},
-            )
+        fill = build_fill_plan(plan, notes={5: "krank"})
 
-            d_changes = [change for change in fill.changes if change.column == "D"]
-            self.assertEqual(len(d_changes), 1)
-            self.assertEqual(d_changes[0].new, "krank")
-            self.assertEqual(d_changes[0].italic_note, "krank")
+        d_changes = [change for change in fill.changes if change.column == "D"]
+        self.assertEqual(len(d_changes), 1)
+        self.assertEqual(d_changes[0].new, "krank")
+        self.assertEqual(d_changes[0].italic_note, "krank")
 
     def test_note_replaces_unrun_race_title(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = cache_path_for(
-                datetime(2026, 5, 18).date(),
-                datetime(2026, 5, 18).date(),
-                directory,
-            )
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("[]", encoding="utf-8")
-            label = "Wettkampf Musterstadt 5000m"
-            plan = make_plan(
-                label,
-                ContentKind.UNKNOWN,
-                workout=WorkoutType.UNKNOWN,
-                plan="",
-            )
-            plan.rows[0].branch_hint = None
-            plan.rows[0].branch_group = None
-            plan.branches = []
+        label = "Wettkampf Musterstadt 5000m"
+        plan = make_plan(
+            label,
+            ContentKind.UNKNOWN,
+            workout=WorkoutType.UNKNOWN,
+            plan="",
+        )
+        plan.rows[0].branch_hint = None
+        plan.rows[0].branch_group = None
+        plan.branches = []
 
-            fill = build_fill_plan(
-                plan,
-                cache_dir=directory,
-                notes={5: "krank"},
-            )
+        fill = build_fill_plan(plan, notes={5: "krank"})
 
-            d_changes = [change for change in fill.changes if change.column == "D"]
-            self.assertEqual(len(d_changes), 1)
-            self.assertEqual(d_changes[0].old, label)
-            self.assertEqual(d_changes[0].new, "krank")
-            self.assertEqual(d_changes[0].italic_note, "krank")
+        d_changes = [change for change in fill.changes if change.column == "D"]
+        self.assertEqual(len(d_changes), 1)
+        self.assertEqual(d_changes[0].old, label)
+        self.assertEqual(d_changes[0].new, "krank")
+        self.assertEqual(d_changes[0].italic_note, "krank")
 
     def test_scenario_override(self):
         with tempfile.TemporaryDirectory() as directory:
-            write_cache(directory, "Silvesterlauf 2026")
+            activities = [make_activity("Silvesterlauf 2026")]
             plan = make_plan(
                 "(kann auch mit GPS gemacht werden):\n3km einl.",
                 ContentKind.ALTERNATIVE,
             )
 
-            fill = build_fill_plan(plan, cache_dir=directory, scenario_override="no_race")
+            fill = build_fill_plan(
+                plan, activities=activities, scenario_override="no_race"
+            )
 
             self.assertEqual(fill.decisions[0].source, "flag")
             c_changes = [change for change in fill.changes if change.column == "C"]
@@ -1036,14 +979,16 @@ class FillerTests(unittest.TestCase):
 
     def test_race_result_is_written_with_note(self):
         with tempfile.TemporaryDirectory() as directory:
-            write_cache(directory, "Brühl Laufen")
+            activities = [make_activity("Brühl Laufen")]
             plan = make_plan(
                 "Brühler Stadtlauf 5km",
                 ContentKind.RESULT,
                 plan="Brühler Stadtlauf 5km",
             )
 
-            fill = build_fill_plan(plan, cache_dir=directory, notes={5: "lief gut"})
+            fill = build_fill_plan(
+                plan, activities=activities, notes={5: "lief gut"}
+            )
 
             d_changes = [change for change in fill.changes if change.column == "D"]
             self.assertEqual(len(d_changes), 1)
@@ -1055,14 +1000,14 @@ class FillerTests(unittest.TestCase):
 
     def test_existing_race_note_is_preserved_when_refreshing_result(self):
         with tempfile.TemporaryDirectory() as directory:
-            write_cache(directory, "Brühl Laufen")
+            activities = [make_activity("Brühl Laufen")]
             plan = make_plan(
                 "Brühler Stadtlauf 5km\nNotiz: war mega heiß",
                 ContentKind.RESULT,
                 plan="Brühler Stadtlauf 5km",
             )
 
-            fill = build_fill_plan(plan, cache_dir=directory)
+            fill = build_fill_plan(plan, activities=activities)
 
             d_changes = [change for change in fill.changes if change.column == "D"]
             self.assertEqual(len(d_changes), 1)
@@ -1099,35 +1044,35 @@ class FillerTests(unittest.TestCase):
         ]
         for result, existing_note, new_note, expected in cases:
             with self.subTest(new_note=new_note, existing_note=existing_note):
-                with tempfile.TemporaryDirectory() as directory:
-                    write_cache(directory, "Laufen")
-                    plan = make_plan(
-                        result,
-                        ContentKind.RESULT,
-                        workout=WorkoutType.EASY_RUN,
-                        plan="10km DL",
-                    )
-                    row = plan.rows[0]
-                    row.branch_hint = None
-                    row.branch_group = None
-                    row.manual_note = existing_note
-                    plan.branches = []
+                plan = make_plan(
+                    result,
+                    ContentKind.RESULT,
+                    workout=WorkoutType.EASY_RUN,
+                    plan="10km DL",
+                )
+                row = plan.rows[0]
+                row.branch_hint = None
+                row.branch_group = None
+                row.manual_note = existing_note
+                plan.branches = []
 
-                    fill = build_fill_plan(
-                        plan, cache_dir=directory, notes={5: new_note}
-                    )
+                fill = build_fill_plan(
+                    plan,
+                    activities=[make_activity("Laufen")],
+                    notes={5: new_note},
+                )
 
-                    d_changes = [
-                        change for change in fill.changes if change.column == "D"
-                    ]
-                    self.assertEqual(len(d_changes), 1)
-                    self.assertEqual(d_changes[0].new, expected)
-                    if new_note:
-                        self.assertEqual(d_changes[0].italic_note, new_note)
+                d_changes = [
+                    change for change in fill.changes if change.column == "D"
+                ]
+                self.assertEqual(len(d_changes), 1)
+                self.assertEqual(d_changes[0].new, expected)
+                if new_note:
+                    self.assertEqual(d_changes[0].italic_note, new_note)
 
     def test_activity_is_written_on_blank_plan_day(self):
         with tempfile.TemporaryDirectory() as directory:
-            write_cache(directory, "Laufen")
+            activities = [make_activity("Laufen")]
             row = PlanRow(
                 row=5,
                 date=datetime(2026, 5, 18),
@@ -1144,7 +1089,7 @@ class FillerTests(unittest.TestCase):
                 weeks=[WeekBlock("21. KW.", 21, 5, 5)],
             )
 
-            fill = build_fill_plan(plan, cache_dir=directory)
+            fill = build_fill_plan(plan, activities=activities)
 
             result_changes = [
                 change for change in fill.changes if change.column == "D"
@@ -1157,7 +1102,7 @@ class FillerTests(unittest.TestCase):
 
     def test_existing_deviation_marker_is_simplified_and_reformatted(self):
         with tempfile.TemporaryDirectory() as directory:
-            write_cache(directory, "Laufen")
+            activities = [make_activity("Laufen")]
             value = (
                 "Abweichend vom Plan: Rad statt Laufeinheit\n"
                 "10,00 km · 4:00/km · HF 155"
@@ -1179,7 +1124,7 @@ class FillerTests(unittest.TestCase):
                 weeks=[WeekBlock("21. KW.", 21, 5, 5)],
             )
 
-            fill = build_fill_plan(plan, cache_dir=directory)
+            fill = build_fill_plan(plan, activities=activities)
 
             result_changes = [
                 change for change in fill.changes if change.column == "D"

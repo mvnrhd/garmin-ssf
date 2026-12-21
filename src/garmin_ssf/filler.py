@@ -14,10 +14,10 @@ from .branch_resolution import (
     detect_scenario,
 )
 from .excel_writer import CellChange, plan_change, result_change
-from .garmin_client import load_cached_activities, load_cached_laps
 from .models import (
     DEVIATION_MARKER,
     ActivityMatch,
+    GarminActivity,
     GarminLap,
     PlanRow,
     RowKind,
@@ -331,33 +331,24 @@ def _rebuild_empty_result(row: PlanRow, note: str | None) -> CellChange | None:
     )
 
 
-def _laps_for(match: ActivityMatch, cache_dir) -> list[GarminLap]:
+def _laps_for(
+    match: ActivityMatch, laps_by_id: dict[str, list[GarminLap]]
+) -> list[GarminLap]:
     if match.activity is None:
         return []
-    return load_cached_laps(match.activity.activity_id, cache_dir)
-
-
-def _laps_by_activity(match: ActivityMatch, cache_dir) -> dict[str, list[GarminLap]]:
-    activity_ids = []
-    if match.activity is not None:
-        activity_ids.append(match.activity.activity_id)
-    activity_ids.extend(
-        activity.activity_id for activity in match.alternatives if activity.activity_id
-    )
-    return {
-        activity_id: load_cached_laps(activity_id, cache_dir)
-        for activity_id in dict.fromkeys(activity_ids)
-        if activity_id
-    }
+    return laps_by_id.get(match.activity.activity_id, [])
 
 
 def build_fill_plan(
     plan: TrainingPlan,
     *,
-    cache_dir,
+    activities: list[GarminActivity] | None = None,
+    laps_by_id: dict[str, list[GarminLap]] | None = None,
     scenario_override: str | None = None,
     notes: dict[int, str | None] | None = None,
 ) -> FillPlan:
+    activities = activities or []
+    laps_by_id = laps_by_id or {}
     plan = filter_plan(plan, date_to=date.today())
     if not any(
         row.kind == RowKind.DAY and row.date is not None
@@ -370,18 +361,6 @@ def build_fill_plan(
             activity_count=0,
         )
 
-    start = min(
-        (row.date.date() for row in plan.rows if row.date and row.kind == RowKind.DAY),
-        default=None,
-    )
-    end = max(
-        (row.date.date() for row in plan.rows if row.date and row.kind == RowKind.DAY),
-        default=None,
-    )
-    if start is None or end is None:
-        raise ValueError("No dated rows found for this plan")
-
-    activities, _cache_path = load_cached_activities(start, end, cache_dir)
     matches = match_plan_rows(plan.rows, activities)
 
     changes: list[CellChange] = []
@@ -458,8 +437,8 @@ def build_fill_plan(
             proposed_result = format_result(
                 result_row,
                 match,
-                laps=_laps_for(match, cache_dir),
-                laps_by_id=_laps_by_activity(match, cache_dir),
+                laps=_laps_for(match, laps_by_id),
+                laps_by_id=laps_by_id,
                 notes=note,
                 resolve_branch=True,
             )
@@ -562,8 +541,8 @@ def build_fill_plan(
         proposed_result = format_result(
             result_row,
             match,
-            laps=_laps_for(match, cache_dir),
-            laps_by_id=_laps_by_activity(match, cache_dir),
+            laps=_laps_for(match, laps_by_id),
+            laps_by_id=laps_by_id,
             notes=note,
         )
         bold_ranges = _result_bold_ranges(result_row, proposed_result)

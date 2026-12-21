@@ -75,7 +75,7 @@ The selected week will be updated in the Excel file. The program automatically c
 All four phases are implemented:
 
 1. Excel parser and offline preview
-2. Garmin login and activity cache
+2. Garmin login and activity retrieval
 3. Matching, result formatting, and preview with Garmin data
 4. Writing to Excel with backup, dry run, and race resolution
 
@@ -88,8 +88,8 @@ Validation covers Excel parsing, plan detection, and Garmin results:
 - Worksheets, daily rows, and calendar weeks are detected.
 - All column D cells are classified (`result`, `alternative`, `note`, `empty`).
 - Race alternatives such as `Wenn Dortmund` are resolved using matching Garmin activities.
-- All 138 unit tests pass.
-- `fill` has been validated with local Excel files and real Garmin cache data.
+- The test suite contains 135 unit tests.
+- `fill` has been validated with local Excel files and real Garmin data.
 
 ## Installation
 
@@ -130,17 +130,14 @@ To delete tokens:
 ```powershell
 .\garmin-ssf.cmd activities --from 2026-05-18 --to 2026-05-24
 .\garmin-ssf.cmd activities --plan "path\to\training-plan.xlsx" --week 21
-.\garmin-ssf.cmd activities --plan "path\to\training-plan.xlsx" --week 53 --refresh
 ```
 
 - Without a date or plan, the last seven days are queried.
-- Raw data is cached as JSON under `output/garmin/`.
-- `--refresh` bypasses the cache and fetches fresh data from Garmin.
-- The cache contains sensitive activity data and is git-ignored.
+- Activities are fetched directly from Garmin Connect each time.
 
-The separate `activities` command is optional. `fill` automatically downloads missing data and reuses existing cache files.
+The separate `activities` command is optional. `fill` fetches the relevant activities directly from Garmin Connect.
 
-Use `--laps` to also cache the laps for each activity. This is useful with the separate `activities` command when you want a subsequent preview to show individual splits for interval and long runs. `fill` automatically downloads missing laps when needed:
+Use `--laps` to also fetch and display the lap count for each activity:
 
 ```powershell
 .\garmin-ssf.cmd activities --plan "path\to\training-plan.xlsx" --week 21 --laps
@@ -155,7 +152,7 @@ Use `--laps` to also cache the laps for each activity. This is useful with the s
 
 - Activities are assigned to a plan day using their Garmin local date; multiple activities on the same day are kept together in the result.
 - Date, activity type, and planned distance help with matching. Activity-type mismatches and activities on unplanned days are marked in italics with `Abweichend vom Plan` (“Different from plan”).
-- A broader cache (for example, one covering the entire plan) is also used if it covers the requested date range.
+- `--with-garmin` fetches current activities and lap data directly from Garmin Connect.
 - `PROPOSE` = a proposal is available, `REVIEW` = no activity found, `KEEP` = existing content is kept.
 
 Result formats:
@@ -203,13 +200,13 @@ Nothing is written to the Excel file in preview mode.
 .\garmin-ssf.cmd fill "path\to\training-plan.xlsx" --week 21 --output "output\filled-plan.xlsx"
 ```
 
-`fill` performs the Garmin matching itself: it uses suitable cached data or downloads it from Garmin Connect when needed, then saves it automatically. Missing lap data for matched activities is also downloaded. The first online run prompts for your Garmin email, password, and, if required, MFA; the login token is saved for later runs. You do not need to run `login` or `activities` first.
+`fill` fetches current activities for the relevant plan dates and the lap data needed to format matched activities. Activity and lap data are not stored locally. The first online run prompts for your Garmin email, password, and, if required, MFA; the login token is saved for later runs. You do not need to run `login` or `activities` first.
 
 With `--output PATH`, a copy of the source file is modified at the specified path; the source remains unchanged. If the output file already exists, it is backed up before being replaced by default.
 
-`--refresh` downloads activities and laps even when cached data is available. `--email` or `GARMIN_EMAIL` can avoid the email prompt; `GARMIN_PASSWORD` can optionally be set in non-interactive environments.
+`--email` or `GARMIN_EMAIL` can avoid the email prompt; `GARMIN_PASSWORD` can optionally be set in non-interactive environments.
 
-Other options include `--week`, `--from`, `--to`, `--output`, `--dry-run`, `--no-backup`, `--refresh`, `--race`, `--no-race`, and note-related options.
+Other options include `--week`, `--from`, `--to`, `--output`, `--dry-run`, `--no-backup`, `--race`, `--no-race`, and note-related options.
 
 ### Custom end-of-fill quotes
 
