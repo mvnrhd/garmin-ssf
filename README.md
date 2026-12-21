@@ -88,7 +88,7 @@ Validation covers Excel parsing, plan detection, and Garmin results:
 - Worksheets, daily rows, and calendar weeks are detected.
 - All column D cells are classified (`result`, `alternative`, `note`, `empty`).
 - Race alternatives such as `Wenn Dortmund` are resolved using matching Garmin activities.
-- All 130 unit tests pass.
+- All 132 unit tests pass.
 - `fill` has been validated with local Excel files and real Garmin cache data.
 
 ## Installation
@@ -292,19 +292,27 @@ A new note appends to or replaces a recognized existing note.
 - `--dry-run` shows all planned cell changes and writes nothing.
 - Unless `--no-backup` is specified, a copy named `<name>_backup_<timestamp>.xlsx` is created before writing (with `--output`, an existing destination file is backed up).
 
-Example output (the CLI currently displays these messages in German):
+Example output (terminal colors are enabled automatically when supported and can be disabled with `NO_COLOR`):
 
 ```text
-MODE      WRITE
-BRANCH DECISIONS
-  #1 week=53 scenario=race (race activity: Silvesterlauf 2026)
-CHANGES   4 cell(s)
+Fill summary
+Mode         WRITE
+File         path\to\training-plan.xlsx
+Sheet        Tabelle1
+Weeks        53
+Activities   2
+Changes      4 cell(s)
 
+Branch decisions
+  #1 week=53 scenario=race (race activity: Silvesterlauf 2026)
+
+Proposed cell changes
 ROW  COL  OLD                          NEW                          REASON
  53  D    Wenn kein Wettkampf: 10km~  10,02 km · 4:50/km · HF 1~  alternative
  54  D    (kann auch mit GPS gemach~  Silvesterlauf 2026 · 10,0~  alternative
-BACKUP    ..._backup_20261220_161734.xlsx
-OK        wrote 4 cell(s)
+
+Backup       ..._backup_20261220_161734.xlsx
+OK  Wrote 4 cell(s); normalized 2 font(s); adjusted 1 row height(s).
 ```
 
 ## Security

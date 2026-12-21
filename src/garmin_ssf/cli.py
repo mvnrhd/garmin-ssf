@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import sys
 from collections import Counter
 from datetime import date, datetime, timedelta
 from getpass import getpass
@@ -50,6 +51,52 @@ ACTION_BY_CONTENT = {
     ContentKind.ALTERNATIVE: "RESOLVE",
     ContentKind.RESULT: "KEEP",
 }
+
+_ANSI = {
+    "bold": "\033[1m",
+    "cyan": "\033[36m",
+    "green": "\033[32m",
+    "yellow": "\033[33m",
+    "red": "\033[31m",
+    "reset": "\033[0m",
+}
+
+
+def _color_enabled() -> bool:
+    return (
+        "NO_COLOR" not in os.environ
+        and os.getenv("TERM") != "dumb"
+        and hasattr(sys.stdout, "isatty")
+        and sys.stdout.isatty()
+    )
+
+
+def _style(text: str, *styles: str) -> str:
+    if not _color_enabled():
+        return text
+    prefix = "".join(_ANSI[style] for style in styles)
+    return f"{prefix}{text}{_ANSI['reset']}"
+
+
+def _section(title: str, *, leading_blank: bool = True) -> None:
+    if leading_blank:
+        print()
+    print(_style(title, "bold", "cyan"))
+
+
+def _field(label: str, value: object) -> None:
+    print(f"{_style(f'{label:<12}', 'cyan')} {value}")
+
+
+def _status(kind: str, message: str) -> None:
+    styles = {
+        "ok": ("green",),
+        "warn": ("yellow",),
+        "error": ("red",),
+        "dry-run": ("yellow",),
+    }
+    labels = {"ok": "OK", "warn": "WARN", "error": "ERROR", "dry-run": "DRY-RUN"}
+    print(f"{_style(labels[kind], *styles[kind])}  {message}")
 
 
 def _parse_date(value: str) -> date:
@@ -190,7 +237,7 @@ def _ensure_fill_data(plan, args) -> tuple[str, str, int, int]:
         try:
             client = get_session().client
         except GarminToolError as error:
-            print(f"WARN      Garmin-Laps konnten nicht geladen werden: {error}")
+            _status("warn", f"Garmin-Laps konnten nicht geladen werden: {error}")
             break
         try:
             fetch_activity_laps(
@@ -201,7 +248,7 @@ def _ensure_fill_data(plan, args) -> tuple[str, str, int, int]:
             )
             laps_fetched += 1
         except GarminToolError as error:
-            print(f"WARN      Laps für Aktivität {activity_id} nicht verfügbar: {error}")
+            _status("warn", f"Laps für Aktivität {activity_id} nicht verfügbar: {error}")
 
     return activity_source, str(cache_path), laps_fetched, laps_cached
 
@@ -218,15 +265,16 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         f"{kind.value}={count}" for kind, count in counts.items() if count
     )
 
-    print(f"FILE      {plan.path}")
-    print(f"SHEETS    {', '.join(plan.sheet_names)} (using {plan.sheet_name})")
-    print(f"ROWS      {len(plan.rows)} total | {day_count} days | {len(plan.weeks)} weeks")
-    print(f"WEEKS     {weeks}")
-    print(f"D-STATE   {state_counts or '-'}")
-    print(f"BRANCH    {len(plan.branches)} group(s)")
+    _section("Training plan", leading_blank=False)
+    _field("File", plan.path)
+    _field("Sheets", f"{', '.join(plan.sheet_names)} (using {plan.sheet_name})")
+    _field("Rows", f"{len(plan.rows)} total | {day_count} days | {len(plan.weeks)} weeks")
+    _field("Weeks", weeks)
+    _field("Column D", state_counts or "-")
+    _field("Branches", f"{len(plan.branches)} group(s)")
 
     if args.week or args.date_from or args.date_to:
-        print("\nFILTERED ROWS")
+        _section("Filtered rows")
         print("ROW DATE        WK  KIND      D-STATE      WORKOUT              D")
         for row in shown.rows:
             print(
@@ -266,18 +314,20 @@ def cmd_preview(args: argparse.Namespace) -> int:
 
     counts = Counter(actions)
     mode = "OFFLINE + cached Garmin" if args.with_garmin else "OFFLINE"
-    print(f"MODE      {mode}")
-    print("WRITE     none")
-    print(f"FILE      {shown.path}")
-    print(f"WEEKS     {', '.join(str(b.week_number) for b in shown.weeks) or '-'}")
+    _section("Preview", leading_blank=False)
+    _field("Mode", mode)
+    _field("Writes", "none")
+    _field("File", shown.path)
+    _field("Weeks", ", ".join(str(b.week_number) for b in shown.weeks) or "-")
     if cache_path:
-        print(f"CACHE     {cache_path}")
-    print(
-        "ACTIONS   "
-        + (" ".join(f"{key}={value}" for key, value in sorted(counts.items())) or "-")
+        _field("Cache", cache_path)
+    _field(
+        "Actions",
+        " | ".join(f"{key} {value}" for key, value in sorted(counts.items())) or "-",
     )
 
-    print("\nROW DATE        WK  ACTION    WORKOUT              RESULT / D")
+    _section("Plan rows")
+    print("ROW DATE        WK  ACTION    WORKOUT              RESULT / D")
     for row, action in zip(shown.rows, actions):
         if args.with_garmin:
             match = matches.get(row.row)
@@ -304,7 +354,7 @@ def cmd_preview(args: argparse.Namespace) -> int:
             f"{_fmt_workout(row):<19} {detail}"
         )
 
-    print("\nBRANCH DECISIONS")
+    _section("Branch decisions")
     if not shown.branches:
         print("  none")
     else:
@@ -439,7 +489,11 @@ def cmd_fill(args: argparse.Namespace) -> int:
     if activity_notes:
         fill_plan = build(activity_notes)
 
-    mode = "DRY-RUN" if args.dry_run else "WRITE"
+    mode = (
+        _style("DRY-RUN", "bold", "yellow")
+        if args.dry_run
+        else _style("WRITE", "bold", "green")
+    )
     weeks = ", ".join(str(block.week_number) for block in shown.weeks) or "-"
     output_path = (
         Path(args.output).expanduser() if args.output else Path(args.file).expanduser()
@@ -457,23 +511,24 @@ def cmd_fill(args: argparse.Namespace) -> int:
     row_fit_count = count_result_rows_needing_fit(
         args.file, shown.sheet_name, format_rows
     )
-    print(f"MODE      {mode}")
-    print(f"FILE      {shown.path}")
+    _section("Fill summary", leading_blank=False)
+    _field("Mode", mode)
+    _field("File", shown.path)
     if not same_target:
-        print(f"OUTPUT    {output_path}")
-    print(f"SHEET     {shown.sheet_name}")
-    print(f"WEEKS     {weeks}")
+        _field("Output", output_path)
+    _field("Sheet", shown.sheet_name)
+    _field("Weeks", weeks)
     if future_rows:
-        print(f"FUTURE    {future_rows} row(s) left unchanged")
-    print(f"GARMIN    activities: {activity_source} ({activity_cache})")
-    print(f"LAPS      {laps_fetched} fetched; {laps_cached} cached")
-    print(f"ACTIVITY  {fill_plan.activity_count}")
-    print(f"CHANGES   {len(fill_plan.changes)} cell(s)")
-    print(f"FORMAT    {format_count} orange placeholder font(s) -> black")
-    print(f"NOTE FONT {note_font_count} note font(s) -> Arial italic")
-    print(f"ROW HEIGHT {row_fit_count} row(s) need wrap/height adjustment")
+        _field("Future", f"{future_rows} row(s) left unchanged")
+    _field("Garmin", f"activities: {activity_source} ({activity_cache})")
+    _field("Laps", f"{laps_fetched} fetched | {laps_cached} cached")
+    _field("Activities", fill_plan.activity_count)
+    _field("Changes", f"{len(fill_plan.changes)} cell(s)")
+    _field("Formatting", f"{format_count} placeholder font(s) -> black")
+    _field("Note fonts", f"{note_font_count} -> Arial italic")
+    _field("Row height", f"{row_fit_count} row(s) need adjustment")
 
-    print("\nBRANCH DECISIONS")
+    _section("Branch decisions")
     if not fill_plan.decisions:
         print("  none")
     else:
@@ -484,11 +539,12 @@ def cmd_fill(args: argparse.Namespace) -> int:
             )
 
     if activity_notes:
-        print("\nACTIVITY NOTES")
+        _section("Activity notes")
         for row_number, note in activity_notes.items():
             print(f"  {row_number}: {note if note is not None else '[gelöscht]'}")
 
-    print("\nROW  COL  OLD                          NEW                                                REASON")
+    _section("Proposed cell changes")
+    print("ROW  COL  OLD                          NEW                                                REASON")
     for change in fill_plan.changes:
         print(
             f"{change.row:>3}  {change.column}    "
@@ -497,23 +553,26 @@ def cmd_fill(args: argparse.Namespace) -> int:
         )
 
     if args.dry_run:
-        print("\nOK        dry-run only; nothing written")
+        print()
+        _status("dry-run", "Review complete; nothing was written.")
         return 0
     has_changes = bool(
         fill_plan.changes or format_count or note_font_count or row_fit_count
     )
     if not has_changes and same_target:
-        print("\nOK        no changes to write")
+        _status("ok", "No changes to write.")
         return 0
 
     target_path, backup, copied = _prepare_output_target(
         args.file, output_path, no_backup=args.no_backup
     )
     if backup:
-        print(f"\nBACKUP    {backup}")
+        print()
+        _field("Backup", backup)
 
     if not has_changes and copied:
-        print(f"\nOK        copied unchanged workbook to {target_path}")
+        print()
+        _status("ok", f"Copied unchanged workbook to {target_path}")
         return 0
 
     normalized = write_changes(
@@ -522,10 +581,11 @@ def cmd_fill(args: argparse.Namespace) -> int:
         fill_plan.changes,
         normalize_rows=format_rows,
     )
-    print(
-        f"OK        wrote {len(fill_plan.changes)} cell(s); "
-        f"normalized {normalized} font(s); "
-        f"adjusted {row_fit_count} row height(s)"
+    print()
+    _status(
+        "ok",
+        f"Wrote {len(fill_plan.changes)} cell(s); normalized {normalized} font(s); "
+        f"adjusted {row_fit_count} row height(s).",
     )
     return 0
 
@@ -543,20 +603,20 @@ def cmd_login(args: argparse.Namespace) -> int:
     except Exception:
         user = "unknown"
 
-    print("OK        login successful")
-    print(f"USER      {user}")
-    print(f"TIMEZONE  {session.timezone or 'unknown'}")
-    print(f"TOKENS    {token_file_path(tokenstore)}")
+    _status("ok", "Login successful.")
+    _field("User", user)
+    _field("Timezone", session.timezone or "unknown")
+    _field("Tokens", token_file_path(tokenstore))
     return 0
 
 
 def cmd_logout(args: argparse.Namespace) -> int:
     tokenstore = resolve_tokenstore(args.tokenstore)
     if not has_tokens(tokenstore):
-        print("OK        no local tokens to remove")
+        _status("ok", "No local tokens to remove.")
         return 0
     path = logout_tokenstore(tokenstore)
-    print(f"OK        local tokens removed: {path}")
+    _status("ok", f"Local tokens removed: {path}")
     return 0
 
 
@@ -597,11 +657,12 @@ def cmd_activities(args: argparse.Namespace) -> int:
         refresh=args.refresh,
     )
 
-    print(f"TOKENS    {token_file_path(tokenstore)}")
-    print(f"TIMEZONE  {session.timezone or 'unknown'}")
-    print(f"RANGE     {start.isoformat()} -> {end.isoformat()}")
-    print(f"CACHE     {cache_path} ({source})")
-    print(f"COUNT     {len(activities)}")
+    _section("Garmin activities", leading_blank=False)
+    _field("Tokens", token_file_path(tokenstore))
+    _field("Timezone", session.timezone or "unknown")
+    _field("Range", f"{start.isoformat()} -> {end.isoformat()}")
+    _field("Cache", f"{cache_path} ({source})")
+    _field("Activities", len(activities))
     print("\nID          DATE        TYPE       NAME                  DISTANCE  DURATION  HR    PACE")
     for activity in activities:
         print(
@@ -632,7 +693,10 @@ def cmd_activities(args: argparse.Namespace) -> int:
                     f"{len(laps):>4}  {lap_source:<7} {lap_path}"
                 )
             except GarminToolError as error:
-                print(f"{_short(activity.activity_id, 10):<10} ERROR {error}")
+                _status(
+                    "warn",
+                    f"Lap data for activity {_short(activity.activity_id, 10)} unavailable: {error}",
+                )
 
     return 0
 
@@ -756,8 +820,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return args.func(args)
     except FileNotFoundError:
-        print(f"ERROR file not found: {getattr(args, 'file', getattr(args, 'plan', '-'))}")
+        _status("error", f"File not found: {getattr(args, 'file', getattr(args, 'plan', '-'))}")
         return 1
     except (ValueError, GarminToolError) as error:
-        print(f"ERROR {error}")
+        _status("error", str(error))
         return 1

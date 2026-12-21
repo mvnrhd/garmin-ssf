@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from datetime import date, datetime, timedelta
@@ -17,6 +18,25 @@ from garmin_ssf.models import (
 
 
 class FillDataTests(unittest.TestCase):
+    def test_terminal_colors_are_enabled_only_for_supported_terminals(self):
+        terminal = SimpleNamespace(isatty=lambda: True)
+        with (
+            patch.object(cli.sys, "stdout", terminal),
+            patch.dict(os.environ, {"TERM": "xterm"}, clear=True),
+        ):
+            self.assertIn("\033[", cli._style("heading", "bold"))
+
+        with (
+            patch.object(cli.sys, "stdout", terminal),
+            patch.dict(os.environ, {"TERM": "xterm", "NO_COLOR": ""}, clear=True),
+        ):
+            self.assertEqual(cli._style("heading", "bold"), "heading")
+
+    def test_terminal_colors_are_disabled_when_output_is_redirected(self):
+        redirected = SimpleNamespace(isatty=lambda: False)
+        with patch.object(cli.sys, "stdout", redirected):
+            self.assertEqual(cli._style("heading", "bold"), "heading")
+
     def test_fill_excludes_future_rows_from_results_and_formatting(self):
         today = date.today()
         past = PlanRow(
