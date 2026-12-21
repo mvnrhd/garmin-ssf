@@ -19,7 +19,12 @@ RACE_RE = re.compile(
     re.IGNORECASE,
 )
 RACE_NAME_RE = re.compile(
-    r"lauf|race|rennen|wettkampf|\bwk\b|silvester|stadtlauf|testlauf",
+    r"lauf|cross|race|rennen|wettkampf|\bwk\b|silvester|stadtlauf|testlauf",
+    re.IGNORECASE,
+)
+RACE_EVENT_LABEL_RE = re.compile(
+    r"\b(?:cross(?:lauf)?|race|rennen|wettkampf|silvesterlauf|stadtlauf|"
+    r"testlauf|meisterschaft)\b",
     re.IGNORECASE,
 )
 PREFIX_RE = re.compile(
@@ -66,13 +71,24 @@ def strip_alternative_prefix(text: str | None) -> str:
 
 def detect_scenario(rows: list[PlanRow], matches: dict) -> tuple[str, str]:
     for row in rows:
-        if WorkoutType.RACE not in row.workout_types:
+        event_label = bool(
+            row.result
+            and "\n" not in row.result
+            and not re.search(r"\bHF\b|\d{1,2}:\d{2}|/km", row.result, re.I)
+            and not re.match(
+                r"^\s*(?:kein|keine|nicht|abgesagt|notiz)\b",
+                row.result,
+                re.I,
+            )
+            and RACE_EVENT_LABEL_RE.search(row.result)
+        )
+        if WorkoutType.RACE not in row.workout_types and not event_label:
             continue
         match = matches.get(row.row)
         activity = match.activity if match else None
         if activity is None:
             continue
-        if RACE_NAME_RE.search(activity.name):
+        if event_label or RACE_NAME_RE.search(activity.name):
             return RACE_SCENARIO, f"race activity: {activity.name}"
     for row in rows:
         match = matches.get(row.row)

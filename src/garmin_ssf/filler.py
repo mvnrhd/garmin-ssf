@@ -27,7 +27,7 @@ from .result_formatter import format_result
 from .workout_classifier import classify_workout, extract_planned_km
 
 RACE_TITLE_RE = re.compile(
-    r"\b(?:wettkampf|race|run|jump\s*(?:u\.|and|&)?\s*run|stadtlauf|hm|marathon|"
+    r"\b(?:wettkampf|race|run|cross(?:lauf)?|jump\s*(?:u\.|and|&)?\s*run|stadtlauf|hm|marathon|"
     r"halbmarathon|crosslauf|straßenlauf|strassenlauf|rennen|meisterschaft)\b",
     re.IGNORECASE,
 )
@@ -375,6 +375,13 @@ def build_fill_plan(
     branch_rows: set[int] = set()
     scenarios_by_week: dict[int | None, str] = {}
     conditional_scenarios_by_week: dict[int | None, set[str]] = {}
+    race_event_weeks = {
+        row.week_number
+        for row in plan.rows
+        if is_race_label_only(row)
+        and (match := matches.get(row.row)) is not None
+        and match.activity is not None
+    }
 
     for branch in plan.branches:
         rows = [
@@ -473,6 +480,11 @@ def build_fill_plan(
             if change:
                 changes.append(change)
 
+    for week_number in race_event_weeks:
+        scenarios_by_week.setdefault(
+            week_number, scenario_override or RACE_SCENARIO
+        )
+
     for row in plan.rows:
         if row.kind != RowKind.DAY or row.row in branch_rows:
             continue
@@ -494,7 +506,14 @@ def build_fill_plan(
         applicable_scenarios = conditional_scenarios_by_week.get(
             row.week_number, set()
         )
-        if scenarios_by_week.get(row.week_number) not in applicable_scenarios:
+        active_event_scenario = (
+            row.week_number in race_event_weeks
+            and scenarios_by_week.get(row.week_number) == RACE_SCENARIO
+        )
+        if (
+            scenarios_by_week.get(row.week_number) not in applicable_scenarios
+            and not active_event_scenario
+        ):
             transferred_plan = None
         result_row = row
         if transferred_plan:

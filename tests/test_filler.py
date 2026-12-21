@@ -71,6 +71,110 @@ def write_cache(directory, name):
 
 
 class FillerTests(unittest.TestCase):
+    def test_race_title_in_result_activates_weekend_plan_from_result_column(self):
+        saturday = datetime(2026, 11, 14)
+        sunday = datetime(2026, 11, 15)
+        sunday_plan = "8km DL (<150)\n5x100m Steig.\nGym."
+        rows = [
+            PlanRow(
+                row=64,
+                date=saturday,
+                week_number=46,
+                weekday="Samstag",
+                kind=RowKind.DAY,
+                plan=(
+                    "2km einl.\n10km Entw.-DL (Puls 155-165)\n"
+                    "2km ausl.\nGym."
+                ),
+                result="LVN-Cross Wesseling",
+                content_kind=ContentKind.UNKNOWN,
+                workout_types=[
+                    WorkoutType.DEVELOPMENT_RUN,
+                    WorkoutType.EASY_RUN,
+                    WorkoutType.STRENGTH,
+                ],
+                planned_km=[2.0, 10.0, 2.0],
+            ),
+            PlanRow(
+                row=65,
+                date=sunday,
+                week_number=46,
+                weekday="Sonntag",
+                kind=RowKind.DAY,
+                plan="10km DL (<150)\n5x100m Steig.\nGym.",
+                result=sunday_plan,
+                content_kind=ContentKind.RESULT,
+                workout_types=[
+                    WorkoutType.INTERVALS,
+                    WorkoutType.EASY_RUN,
+                    WorkoutType.STRENGTH,
+                ],
+                planned_km=[10.0, 0.5],
+            ),
+        ]
+        plan = TrainingPlan(
+            path=Path("plan.xlsx"),
+            sheet_name="Tabelle1",
+            rows=rows,
+            weeks=[WeekBlock("46. KW.", 46, 64, 65)],
+        )
+        activities = [
+            {
+                "activityId": 1,
+                "activityName": "Wesseling Laufen",
+                "activityType": {"typeKey": "running"},
+                "startTimeLocal": "2026-11-14 11:29:09",
+                "distance": 2501.63,
+                "duration": 800.724,
+                "averageSpeed": 3.124,
+                "averageHR": 139,
+            },
+            {
+                "activityId": 2,
+                "activityName": "Wesseling Laufen",
+                "activityType": {"typeKey": "running"},
+                "startTimeLocal": "2026-11-14 12:10:05",
+                "distance": 3555.18,
+                "duration": 751.755,
+                "averageSpeed": 4.729,
+                "averageHR": 154,
+            },
+            {
+                "activityId": 3,
+                "activityName": "Wesseling Laufen",
+                "activityType": {"typeKey": "running"},
+                "startTimeLocal": "2026-11-14 13:23:40",
+                "distance": 2235.31,
+                "duration": 776.488,
+                "averageSpeed": 2.879,
+                "averageHR": 136,
+            },
+            {
+                "activityId": 4,
+                "activityName": "Bonn Laufen",
+                "activityType": {"typeKey": "running"},
+                "startTimeLocal": "2026-11-15 13:09:34",
+                "distance": 8767.61,
+                "duration": 2542.09,
+                "averageSpeed": 3.449,
+                "averageHR": 132,
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = cache_path_for(saturday.date(), sunday.date(), directory)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(activities), encoding="utf-8")
+
+            fill = build_fill_plan(plan, cache_dir=directory)
+
+        changes = {(change.row, change.column): change for change in fill.changes}
+        self.assertEqual(changes[(65, "C")].new, sunday_plan)
+        self.assertIn("LVN-Cross Wesseling", changes[(64, "D")].new)
+        self.assertIn("3,56 km", changes[(64, "D")].new)
+        self.assertNotIn("2,50 km", changes[(64, "D")].new)
+        self.assertNotIn("2,24 km", changes[(64, "D")].new)
+
     def test_half_marathon_distance_and_warmup_are_formatted_as_a_race(self):
         day = datetime(2026, 10, 3)
         row = PlanRow(

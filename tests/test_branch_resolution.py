@@ -76,6 +76,24 @@ class BranchResolutionTests(unittest.TestCase):
         self.assertEqual(scenario, RACE_SCENARIO)
         self.assertIn("Silvesterlauf", source)
 
+    def test_detect_race_scenario_from_event_title_in_result(self):
+        row = PlanRow(
+            row=64,
+            result="LVN-Cross Wesseling",
+            workout_types=[WorkoutType.DEVELOPMENT_RUN],
+        )
+        match = ActivityMatch(
+            row=64,
+            date=None,
+            activity=make_activity("Wesseling Laufen"),
+            score=0,
+        )
+
+        scenario, source = detect_scenario([row], {64: match})
+
+        self.assertEqual(scenario, RACE_SCENARIO)
+        self.assertIn("Wesseling Laufen", source)
+
     def test_detect_race_scenario_from_inferred_half_marathon(self):
         row = PlanRow(row=5, workout_types=[WorkoutType.EASY_RUN])
         match = ActivityMatch(
