@@ -140,7 +140,7 @@ Tokens löschen:
 
 Der separate `activities`-Befehl ist optional. `fill` lädt fehlende Daten automatisch und verwendet vorhandene Cache-Dateien wieder.
 
-Mit `--laps` werden zusätzlich die Laps/Runden jeder Aktivität gecacht. Das ist für den separaten `activities`-Befehl nützlich, damit eine anschließende Vorschau bei Intervallen und langen Läufen Puls- und Pace-Spannen anzeigen kann. `fill` lädt fehlende Laps bei Bedarf automatisch:
+Mit `--laps` werden zusätzlich die Laps/Runden jeder Aktivität gecacht. Das ist für den separaten `activities`-Befehl nützlich, damit eine anschließende Vorschau bei Intervallen und langen Läufen einzelne Splits anzeigen kann. `fill` lädt fehlende Laps bei Bedarf automatisch:
 
 ```powershell
 .\garmin-ssf.cmd activities --plan "path\to\training-plan.xlsx" --week 21 --laps
@@ -162,15 +162,20 @@ Ergebnisformate:
 
 ```text
 12,09 km · 4:51/km · HF 139
-2×500 m: 1:41–1:42 · HF 144–162
-2 Laps: Pace 4:50–5:00/km · HF 138–146
+Langer DL - Splits:
+1. 0,50 km · 1:41 · 3:22/km · HF 144
+2. 0,50 km · 1:42 · 3:24/km · HF 162
 Rad 42,50 km · 2:10:00 · HF 139
 
 EL: 2,43 km
-4x(400/500/300): 1:18/1:42/55'' – 1:16/1:40/57'' – 1:17/1:41/57'' – 1:17/1:41/58''
-HF 117–151
+4x(400/500/300) - Splits:
+1. 0,40 km · 1:18 · 3:15/km · HF 140
+2. 0,50 km · 1:41 · 3:22/km · HF 145
+3. 0,30 km · 55'' · 3:05/km · HF 150
 AL: 1,64 km
 ```
+
+Wenn Splits ausgegeben werden, ist das Format einheitlich: eine kurze Einheitenbezeichnung vor `- Splits:`, danach je Lap Distanz, Dauer, Pace und – falls vorhanden – Herzfrequenz. Bei Intervallen werden Belastungsläufe gelistet; Erholungslaps bleiben außen vor.
 
 ### Abkürzungen im Trainingsplan
 
@@ -210,7 +215,7 @@ Weitere optionale Einstellungen: `--week`, `--from`, `--to`, `--output`, `--dry-
 - `road_biking` wird zuverlässig als Radlauf erkannt (nicht als Lauf mit Pace).
 - Auch unbekannte Garmin-Aktivitäten werden nicht verworfen.
 - Aktivitäten an Tagen ohne geplante Einheit werden eingetragen und als ungeplant markiert.
-- Intervalle werden aus den passenden Garmin-Laps rekonstruiert (`EL`, `4x(400/500/300)`, `HF`, `AL`).
+- Intervalle werden aus den passenden Garmin-Laps rekonstruiert; Ein- und Auslaufen bleiben als separate Aktivitäten gekennzeichnet.
 - Bei Radläufen wird keine sinnlose Laps-Pace ausgegeben.
 - Orange Platzhalter-Schrift in Ergebniszellen wird beim Füllen der ausgewählten Woche schwarz normalisiert.
 - Wettkampfergebnisse ergänzen Distanz, Zeit, Pace und Puls zum geplanten Wettkampfnamen.
@@ -262,8 +267,8 @@ Notiz [Enter=überspringen/beibehalten, -=löschen]:
 - `-` löscht eine vorhandene Notiz.
 - Erkannte manuelle Notizen bleiben beim Neuaufbau des Ergebnisses erhalten.
 
-Bei Wettkämpfen sind nur die Ergebniswerte fett. Bei Intervallen sind nur die Intervallwiederholungen und deren HF-Spanne fett; Ein- und Auslaufen bleiben normal. Alle übrigen Ergebnisbereiche bleiben normal formatiert.
-Bei gesteigerten Dauerläufen und Wettkämpfen werden zusätzlich die einzelnen Garmin-Splits mit Zeit, Pace und HF aufgeführt.
+Bei Wettkämpfen sind nur die Ergebniswerte fett. Bei Intervallen werden die einzelnen Split-Zeilen hervorgehoben; Ein- und Auslaufen bleiben normal. Alle übrigen Ergebnisbereiche bleiben normal formatiert.
+Intervalle, Minutenläufe, gesteigerte Dauerläufe und Wettkämpfe verwenden für einzelne Garmin-Laps dieselbe `Splits:`-Struktur.
 Mehrzeilige Ergebnisse aktivieren den Textumbruch und passen bei Bedarf die Zeilenhöhe an, damit Notizen sichtbar sind.
 
 Für nicht-interaktive Läufe lassen sich die Abfragen mit `--no-note-prompt` überspringen. `--notes` (Alias `--race-note`) wendet eine gemeinsame Notiz nur auf Wettkampf-Zeilen an:

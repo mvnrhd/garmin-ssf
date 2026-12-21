@@ -53,9 +53,9 @@ class ResultFormatterTests(unittest.TestCase):
 
         result = format_result(row, make_match(make_activity()), laps=laps)
 
-        self.assertIn("2×500 m", result)
-        self.assertIn("1:41–1:42", result)
-        self.assertIn("HF 144–162", result)
+        self.assertIn("Intervalle - Splits:\n", result)
+        self.assertIn("1. 0,50 km · 1:41 · 3:22/km · HF 144", result)
+        self.assertIn("2. 0,50 km · 1:42 · 3:24/km · HF 162", result)
 
     def test_planned_intervals_mark_deviation_when_detailed_laps_do_not_match(self):
         row = PlanRow(
@@ -101,9 +101,9 @@ class ResultFormatterTests(unittest.TestCase):
 
         result = format_result(row, make_match(make_activity()), laps=laps)
 
-        self.assertIn("2 Laps", result)
-        self.assertIn("Pace 4:50–5:00/km", result)
-        self.assertIn("HF 138–146", result)
+        self.assertIn("Langer DL - Splits:\n", result)
+        self.assertIn("1. 5,00 km · 24:10 · 4:50/km · HF 138", result)
+        self.assertIn("2. 5,00 km · 25:00 · 5:00/km · HF 146", result)
 
     def test_progressive_run_lists_each_split_with_heart_rate(self):
         row = PlanRow(
@@ -121,12 +121,12 @@ class ResultFormatterTests(unittest.TestCase):
 
         result = format_result(row, make_match(make_activity()), laps=laps)
 
-        self.assertIn("HF 139; Splits:\n", result)
-        self.assertIn("3,00 km: 14:23 · 4:48/km · HF 133", result)
-        self.assertIn("5,00 km: 22:45 · 4:33/km · HF 147", result)
-        self.assertIn("5,00 km: 21:24 · 4:17/km · HF 160", result)
-        self.assertIn("5,00 km: 20:28 · 4:06/km · HF 161", result)
-        self.assertIn("1,74 km: 8:06 · 4:40/km · HF 156", result)
+        self.assertIn("HF 139\nGesteigerter DL - Splits:\n", result)
+        self.assertIn("1. 3,00 km · 14:23 · 4:48/km · HF 133", result)
+        self.assertIn("2. 5,00 km · 22:45 · 4:33/km · HF 147", result)
+        self.assertIn("3. 5,00 km · 21:24 · 4:17/km · HF 160", result)
+        self.assertIn("4. 5,00 km · 20:28 · 4:06/km · HF 161", result)
+        self.assertIn("5. 1,74 km · 8:06 · 4:40/km · HF 156", result)
 
     def test_progressive_run_omits_single_lap_matching_whole_activity(self):
         activity = make_activity(distance_km=20.21, avg_hr=136, pace=307)
@@ -164,10 +164,10 @@ class ResultFormatterTests(unittest.TestCase):
 
         result = format_result(row, make_match(activity), laps=laps)
 
-        self.assertIn("HF 153; Splits:\n", result)
-        self.assertIn("2,00 km: 9:31 · 4:46/km · HF 124", result)
-        self.assertIn("12,00 km: 51:34 · 4:18/km · HF 163", result)
-        self.assertIn("1,77 km: 8:43 · 4:56/km · HF 158", result)
+        self.assertIn("HF 153\nEntwicklungs-DL - Splits:\n", result)
+        self.assertIn("1. 2,00 km · 9:31 · 4:46/km · HF 124", result)
+        self.assertIn("2. 12,00 km · 51:34 · 4:18/km · HF 163", result)
+        self.assertIn("3. 1,77 km · 8:43 · 4:56/km · HF 158", result)
         self.assertNotIn("3 Laps:", result)
 
     def test_long_run_with_multiple_pace_segments_lists_each_split(self):
@@ -195,10 +195,10 @@ class ResultFormatterTests(unittest.TestCase):
 
         result = format_result(row, make_match(activity), laps=laps)
 
-        self.assertIn("HF 146; Splits:\n", result)
-        self.assertIn("15,00 km: 74:22 · 4:58/km · HF 138", result)
-        self.assertIn("7,00 km: 27:17 · 3:54/km · HF 155", result)
-        self.assertIn("3,00 km: 14:24 · 4:48/km · HF 154", result)
+        self.assertIn("HF 146\nMehrteiliger DL - Splits:\n", result)
+        self.assertIn("1. 15,00 km · 74:22 · 4:58/km · HF 138", result)
+        self.assertIn("2. 7,00 km · 27:17 · 3:54/km · HF 155", result)
+        self.assertIn("3. 3,00 km · 14:24 · 4:48/km · HF 154", result)
         self.assertNotIn("3 Laps:", result)
 
     def test_not_found(self):
@@ -334,9 +334,9 @@ class ResultFormatterTests(unittest.TestCase):
         )
 
         self.assertIn("Nippeser Geländelauf · 5,00 km", result)
-        self.assertIn("HF 160; Splits:\n", result)
-        self.assertIn("1,00 km: 4:05 · 4:05/km · HF 150", result)
-        self.assertIn("1,00 km: 3:55 · 3:55/km · HF 162", result)
+        self.assertIn("HF 160\nNippeser Geländelauf - Splits:\n", result)
+        self.assertIn("1. 1,00 km · 4:05 · 4:05/km · HF 150", result)
+        self.assertIn("2. 1,00 km · 3:55 · 3:55/km · HF 162", result)
         self.assertNotIn("2,73 km", result)
 
     def test_race_name_is_shown(self):
@@ -401,8 +401,10 @@ class ResultFormatterTests(unittest.TestCase):
         result = format_result(row, match, laps_by_id={"intervals": laps})
 
         self.assertIn("EL: 2,43 km", result)
-        self.assertIn("1x(400/500/300): 1:18/1:41/55''", result)
-        self.assertIn("HF 140–150", result)
+        self.assertIn("4x(400/500/300) - Splits:\n", result)
+        self.assertIn("1. 0,40 km · 1:18 · 3:15/km · HF 140", result)
+        self.assertIn("2. 0,50 km · 1:41 · 3:22/km · HF 145", result)
+        self.assertIn("3. 0,30 km · 55'' · 3:05/km · HF 150", result)
         self.assertIn("AL: 1,64 km", result)
 
     def test_time_based_interval_session_uses_effort_lap_paces(self):
@@ -445,11 +447,10 @@ class ResultFormatterTests(unittest.TestCase):
         )
 
         self.assertIn("EL: 2,07 km", result)
-        self.assertIn(
-            "Min-Läufe (min/km): 3:52, :47, :50, :44, :44, :39",
-            result,
-        )
-        self.assertIn("HF 138–171", result)
+        self.assertIn("6x5min - Splits:\n", result)
+        self.assertIn("1. 1,30 km · 5:01 · 3:52/km · HF 138", result)
+        self.assertIn("2. 1,32 km · 5:00 · 3:47/km · HF 150", result)
+        self.assertIn("6. 1,38 km · 5:01 · 3:39/km · HF 171", result)
         self.assertIn("AL: 0,99 km", result)
         self.assertNotIn("1x5:", result)
         self.assertNotIn("Abweichend vom Plan", result)
@@ -481,7 +482,9 @@ class ResultFormatterTests(unittest.TestCase):
         result = format_result(row, match, laps_by_id={"intervals": laps})
 
         self.assertIn("EL: 2,49 km", result)
-        self.assertIn("12x400:", result)
+        self.assertIn("12x400 - Splits:\n", result)
+        self.assertIn("1. 0,40 km · 1:16 · 3:10/km · HF 145", result)
+        self.assertIn("12. 0,40 km · 1:16 · 3:10/km · HF 145", result)
         self.assertIn("Weitere Garmin-Aktivität:", result)
         self.assertNotIn("80", result)
         self.assertNotIn("30", result)
@@ -547,9 +550,10 @@ class ResultFormatterTests(unittest.TestCase):
 
         result = format_result(row, match, laps_by_id={"intervals": laps})
 
-        self.assertIn(
-            "3x2000: 7:40, 7:40, 7:40 – 2x1000: 3:33, 3:38", result
-        )
+        self.assertIn("3x2000 + 2x1000 - Splits:\n", result)
+        self.assertIn("1. 2,01 km · 7:40 · 3:50/km · HF 143", result)
+        self.assertIn("4. 1,02 km · 3:33 · 3:29/km · HF 149", result)
+        self.assertIn("5. 1,00 km · 3:38 · 3:38/km · HF 148", result)
         self.assertIn("EL: 2,56 km", result)
         self.assertIn("AL: 2,54 km", result)
 
@@ -571,7 +575,9 @@ class ResultFormatterTests(unittest.TestCase):
 
         result = format_result(row, make_match(intervals), laps_by_id={"intervals": laps})
 
-        self.assertIn("4000: 15:25 – 2x2000: 7:34, 7:29", result)
+        self.assertIn("1. 3,92 km · 15:25 · 3:56/km · HF 155", result)
+        self.assertIn("2. 1,99 km · 7:34 · 3:49/km · HF 173", result)
+        self.assertIn("3. 1,95 km · 7:29 · 3:50/km · HF 180", result)
 
     def test_strides_do_not_emit_lap_results_as_separate_activity(self):
         row = PlanRow(

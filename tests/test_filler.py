@@ -166,11 +166,11 @@ class FillerTests(unittest.TestCase):
         self.assertTrue(
             result.startswith(
                 "Halbmarathon Dortmund · 21,27 km · 1:23:06 · 3:54/km · "
-                "HF 172; Splits:\n"
+                "HF 172\nHalbmarathon Dortmund - Splits:\n"
             )
         )
-        self.assertIn("5,02 km: 18:54 · 3:46/km · HF 169", result)
-        self.assertIn("5,07 km: 20:40 · 4:04/km · HF 173", result)
+        self.assertIn("1. 5,02 km · 18:54 · 3:46/km · HF 169", result)
+        self.assertIn("4. 5,07 km · 20:40 · 4:04/km · HF 173", result)
         self.assertNotIn("2,96 km", result)
         self.assertFalse(any(change.column == "C" for change in fill.changes))
 
@@ -180,7 +180,7 @@ class FillerTests(unittest.TestCase):
             if change.row == 16 and change.column == "D"
         )
         self.assertTrue(hm_result.startswith("HM Dortmund · 21,27 km · 1:23:06"))
-        self.assertIn("; Splits:\n", hm_result)
+        self.assertIn("\nHM Dortmund - Splits:\n", hm_result)
         self.assertNotIn("2,96 km", hm_result)
         self.assertNotIn("Abweichend vom Plan", hm_result)
 
@@ -201,13 +201,22 @@ class FillerTests(unittest.TestCase):
 
     def test_bold_ranges_include_interval_data_not_warmup_or_cooldown(self):
         row = PlanRow(row=5, workout_types=[WorkoutType.INTERVALS])
-        value = "EL: 2,43 km\n4x(400/500): 1:18/1:41\nHF 140–160\nAL: 1,64 km"
+        value = (
+            "EL: 2,43 km\n"
+            "4000 + 2x2000 - Splits:\n"
+            "1. 0,40 km · 1:18 · 3:15/km · HF 140\n"
+            "2. 0,50 km · 1:41 · 3:22/km · HF 145\n"
+            "AL: 1,64 km"
+        )
 
         ranges = _result_bold_ranges(row, value)
 
         self.assertEqual(
             [value[start:end] for start, end in ranges],
-            ["4x(400/500): 1:18/1:41", "HF 140–160"],
+            [
+                "1. 0,40 km · 1:18 · 3:15/km · HF 140",
+                "2. 0,50 km · 1:41 · 3:22/km · HF 145",
+            ],
         )
 
     def test_bold_ranges_include_simple_interval_blocks(self):
@@ -273,8 +282,9 @@ class FillerTests(unittest.TestCase):
                     for start, end in result_change.bold_ranges
                 ],
                 [
-                    "4000: 15:25 – 2x2000: 7:34, 7:29",
-                    "HF 155–180",
+                    "1. 4,00 km · 15:25 · 3:51/km · HF 155",
+                    "2. 2,00 km · 7:34 · 3:47/km · HF 175",
+                    "3. 2,00 km · 7:29 · 3:45/km · HF 180",
                 ],
             )
 
@@ -794,7 +804,8 @@ class FillerTests(unittest.TestCase):
 
             changes = {(change.row, change.column): change for change in fill.changes}
             self.assertEqual(changes[(5, "C")].new, planned_workout)
-            self.assertIn("2x300:", changes[(5, "D")].new)
+            self.assertIn("2x300 - Splits:\n", changes[(5, "D")].new)
+            self.assertIn("1. 0,30 km · 1:03", changes[(5, "D")].new)
             self.assertNotIn(DEVIATION_MARKER, changes[(5, "D")].new)
 
     def test_note_is_written_for_planned_workout_without_activity(self):

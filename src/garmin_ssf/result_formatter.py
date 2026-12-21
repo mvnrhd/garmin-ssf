@@ -164,39 +164,6 @@ def _format_activity(
     return " · ".join(parts) if parts else activity.name
 
 
-def _format_laps(laps: list[GarminLap]) -> str:
-    count = len(laps)
-    distances = [lap.distance_m for lap in laps if lap.distance_m]
-    durations = [lap.duration_seconds for lap in laps if lap.duration_seconds]
-    hearts = [lap.avg_hr for lap in laps if lap.avg_hr is not None]
-    paces = [lap.avg_pace_sec_per_km for lap in laps if lap.avg_pace_sec_per_km]
-
-    short = bool(distances) and all(distance < 1000 for distance in distances)
-    label = ""
-    if short:
-        average_distance = int(round(sum(distances) / len(distances)))
-        label = f"{count}×{average_distance} m: "
-    else:
-        label = f"{count} Laps: "
-
-    parts: list[str] = []
-    if short and durations:
-        low, high = _pace_value(min(durations)), _pace_value(max(durations))
-        if low and high:
-            parts.append(low if low == high else f"{low}–{high}")
-    elif paces:
-        low, high = _pace_value(min(paces)), _pace_value(max(paces))
-        if low and high:
-            parts.append(f"Pace {low}/km" if low == high else f"Pace {low}–{high}/km")
-
-    heart_range = _hr_range(hearts)
-    if heart_range:
-        parts.append(heart_range)
-
-    detail = " · ".join(parts) if parts else "ohne HF/Pace"
-    return f"{label}{detail}"
-
-
 def _format_lap_splits(
     laps: list[GarminLap], activity: GarminActivity | None = None
 ) -> list[str]:
@@ -220,18 +187,23 @@ def _format_lap_splits(
             return []
 
     lines: list[str] = []
-    for lap in valid_laps:
+    for index, lap in enumerate(valid_laps, start=1):
         distance = format_km(lap.distance_m / 1000)
-        pace = lap.avg_pace_sec_per_km or (
-            lap.duration_seconds / (lap.distance_m / 1000)
-        )
+        distance_km = lap.distance_m / 1000
+        calculated_pace = lap.duration_seconds / distance_km
+        pace = lap.avg_pace_sec_per_km
+        if (
+            pace is None
+            or abs(pace - calculated_pace) > max(10, calculated_pace * 0.1)
+        ):
+            pace = calculated_pace
         details = [_seconds_text(lap.duration_seconds)]
         if pace:
             details.append(f"{_pace_value(pace)}/km")
         heart = _hr(lap.avg_hr)
         if heart:
             details.append(f"HF {heart}")
-        lines.append(f"{distance} km: {' · '.join(details)}")
+        lines.append(f"{index}. {distance} km · {' · '.join(details)}")
     return lines
 
 
@@ -239,11 +211,40 @@ def _has_multiple_pace_segments(plan: str | None) -> bool:
     return bool(plan and len(PACE_SEGMENT_RE.findall(plan)) >= 2)
 
 
-def _append_lap_splits(lines: list[str], splits: list[str]) -> None:
+def _split_heading(row: PlanRow) -> str:
+    if WorkoutType.RACE in row.workout_types:
+        label = next(
+            (line.strip() for line in (row.plan or "").splitlines() if line.strip()),
+            None,
+        )
+        return f"{label} - Splits:" if label else "Wettkampf - Splits:"
+
+    interval_label = (
+        _interval_split_label(row.plan)
+        if WorkoutType.INTERVALS in row.workout_types
+        else None
+    )
+    if interval_label:
+        return f"{interval_label} - Splits:"
+    if WorkoutType.DEVELOPMENT_RUN in row.workout_types:
+        return "Entwicklungs-DL - Splits:"
+    if PROGRESSIVE_RUN_RE.search(row.plan or ""):
+        return "Gesteigerter DL - Splits:"
+    if _has_multiple_pace_segments(row.plan):
+        return "Mehrteiliger DL - Splits:"
+    if WorkoutType.INTERVALS in row.workout_types:
+        return "Intervalle - Splits:"
+    if WorkoutType.LONG_RUN in row.workout_types:
+        return "Langer DL - Splits:"
+    return "Lauf - Splits:"
+
+
+def _append_lap_splits(
+    lines: list[str], splits: list[str], heading: str = "Splits:"
+) -> None:
     if not splits:
         return
-    if lines:
-        lines[0] = f"{lines[0]}; Splits:"
+    lines.append(heading)
     lines.extend(splits)
 
 
@@ -309,6 +310,33 @@ def _time_interval_specs(plan: str | None) -> list[tuple[int, float]]:
             for match in TIME_INTERVAL_BLOCK_RE.finditer(line)
         )
     return specs
+
+
+def _interval_split_label(plan: str | None) -> str | None:
+    if not plan:
+        return None
+
+    time_labels = [
+        f"{match.group('count')}x{match.group('minutes')}min"
+        for line in plan.splitlines()
+        if not UNTRACKED_EFFORTS_RE.search(line)
+        for match in TIME_INTERVAL_BLOCK_RE.finditer(line)
+    ]
+    if time_labels:
+        return " + ".join(time_labels)
+
+    labels: list[str] = []
+    for repetitions, distances in _interval_specs(plan):
+        distance_label = "/".join(
+            f"{distance:g}".replace(".", ",") for distance in distances
+        )
+        if len(distances) > 1:
+            labels.append(f"{repetitions}x({distance_label})")
+        elif repetitions > 1:
+            labels.append(f"{repetitions}x{distance_label}")
+        else:
+            labels.append(distance_label)
+    return " + ".join(labels) if labels else None
 
 
 def _find_interval_laps(
@@ -445,62 +473,13 @@ def _format_interval_session(
     candidates.sort(key=lambda item: (-item[0], item[1].activity_id))
     _count, interval_activity, selected = candidates[0]
 
-    if time_specs and not specs:
-        formatted_paces: list[str] = []
-        previous_minutes: int | None = None
-        for lap in selected:
-            pace = lap.avg_pace_sec_per_km
-            if pace is None:
-                continue
-            total_seconds = int(round(pace))
-            minutes, seconds = divmod(total_seconds, 60)
-            formatted_paces.append(
-                f":{seconds:02d}"
-                if previous_minutes == minutes
-                else f"{minutes}:{seconds:02d}"
-            )
-            previous_minutes = minutes
-        if not formatted_paces:
-            return None
-        lines = [f"Min-Läufe (min/km): {', '.join(formatted_paces)}"]
-    else:
-        interval_outputs: list[str] = []
-        offset = 0
-        for repetitions, distances in specs:
-            chunk_size = len(distances)
-            expected = repetitions * chunk_size
-            block = selected[offset : offset + expected]
-            complete_repetitions = len(block) // chunk_size
-            if complete_repetitions:
-                parts = [
-                    "/".join(
-                        _seconds_text(lap.duration_seconds)
-                        for lap in block[index : index + chunk_size]
-                    )
-                    for index in range(0, complete_repetitions * chunk_size, chunk_size)
-                ]
-                distance_label = "/".join(
-                    str(int(round(value))) for value in distances
-                )
-                label = (
-                    f"{complete_repetitions}x({distance_label})"
-                    if chunk_size > 1
-                    else (
-                        distance_label
-                        if repetitions == 1 and complete_repetitions == 1
-                        else f"{complete_repetitions}x{distance_label}"
-                    )
-                )
-                interval_outputs.append(f"{label}: {', '.join(parts)}")
-            offset += len(block)
-
-        if not interval_outputs:
-            return None
-        lines = [" – ".join(interval_outputs)]
-
-    heart_range = _hr_range([lap.avg_hr for lap in selected])
-    if heart_range:
-        lines.append(heart_range)
+    split_lines = _format_lap_splits(selected)
+    if not split_lines:
+        return None
+    lines = [
+        f"{_interval_split_label(row.plan) or 'Intervalle'} - Splits:",
+        *split_lines,
+    ]
 
     used = {interval_activity.activity_id}
     others = [
@@ -692,7 +671,11 @@ def format_result(
         and activity_family(match.activity) in RUN_TYPES
         and laps
     ):
-        _append_lap_splits(lines, _format_lap_splits(laps, match.activity))
+        _append_lap_splits(
+            lines,
+            _format_lap_splits(laps, match.activity),
+            _split_heading(row),
+        )
 
     has_untracked_efforts = bool(
         UNTRACKED_EFFORTS_RE.search(row.plan or "")
@@ -708,7 +691,11 @@ def format_result(
         and activity_family(match.activity) == WorkoutType.EASY_RUN
     ):
         if individual_splits:
-            _append_lap_splits(lines, _format_lap_splits(laps, match.activity))
+            _append_lap_splits(
+                lines,
+                _format_lap_splits(laps, match.activity),
+                _split_heading(row),
+            )
         elif (
             not has_untracked_efforts
             and (
@@ -716,7 +703,11 @@ def format_result(
                 or WorkoutType.LONG_RUN in row.workout_types
             )
         ):
-            lines.append(_format_laps(laps))
+            _append_lap_splits(
+                lines,
+                _format_lap_splits(laps, match.activity),
+                _split_heading(row),
+            )
 
     if notes and notes.strip():
         lines.append(notes.strip())

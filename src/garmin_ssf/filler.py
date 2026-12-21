@@ -151,6 +151,7 @@ def _result_bold_ranges(
         if (
             re.match(r"^\d+\s*[x×]\s*(?:\(|\d)", content)
             or re.match(r"^\d+(?:[.,]\d+)?\s*:\s*\d{1,2}:\d{2}\b", content)
+            or re.match(r"^\d+\.\s+\d+(?:[.,]\d+)?\s+km\b", content)
             or content.startswith("HF ")
         ):
             ranges.append((offset, offset + len(content)))
