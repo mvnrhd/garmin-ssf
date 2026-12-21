@@ -31,7 +31,7 @@ Replace the example path with the location of your Excel file and `27` with the 
 **Windows (PowerShell):**
 
 ```powershell
-.\.venv\Scripts\python.exe -m garmin_ssf fill "C:\Users\Name\Documents\Training-plan.xlsx" --week 27 --dry-run
+.\garmin-ssf.cmd fill "C:\Users\Name\Documents\Training-plan.xlsx" --week 27 --dry-run
 ```
 
 **macOS or Linux:**
@@ -47,7 +47,7 @@ Review the proposed changes. If they look correct, run the same command without 
 **Windows (PowerShell):**
 
 ```powershell
-.\.venv\Scripts\python.exe -m garmin_ssf fill "C:\Users\Name\Documents\Training-plan.xlsx" --week 27
+.\garmin-ssf.cmd fill "C:\Users\Name\Documents\Training-plan.xlsx" --week 27
 ```
 
 **macOS or Linux:**
@@ -61,7 +61,7 @@ The selected week will be updated in the Excel file. The program automatically c
 **Windows (PowerShell):**
 
 ```powershell
-.\.venv\Scripts\python.exe -m garmin_ssf fill "C:\Users\Name\Documents\Training-plan.xlsx" --week 27 --output "C:\Users\Name\Documents\Training-plan-filled.xlsx"
+.\garmin-ssf.cmd fill "C:\Users\Name\Documents\Training-plan.xlsx" --week 27 --output "C:\Users\Name\Documents\Training-plan-filled.xlsx"
 ```
 
 **macOS or Linux:**
