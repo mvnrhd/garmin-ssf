@@ -407,6 +407,47 @@ class ResultFormatterTests(unittest.TestCase):
         self.assertIn("3. 0,30 km · 55'' · 3:05/km · HF 150", result)
         self.assertIn("AL: 1,64 km", result)
 
+    def test_interval_session_finds_warmup_and_cooldown_inside_one_activity(self):
+        row = PlanRow(
+            row=5,
+            workout_types=[WorkoutType.INTERVALS, WorkoutType.EASY_RUN],
+            plan="3km einl.\n4x400m 2min TP\nBAL 4x100m\n3km ausl.",
+        )
+        activity = make_activity(distance_km=8.2, avg_hr=145, pace=280)
+        activity.activity_id = "combined"
+        laps = [GarminLap(1, 3000, 900, 135, 145, 3.33, 300)]
+        for index in range(4):
+            laps.append(
+                GarminLap(index * 2 + 2, 400, 90, 150 + index, 160, 4.44, 225)
+            )
+            if index < 3:
+                laps.append(
+                    GarminLap(index * 2 + 3, 200, 100, 140, 150, 2.0, 500)
+                )
+        for index in range(4):
+            laps.append(
+                GarminLap(index * 2 + 10, 100, 30, 150 + index, 160, 3.33, 300)
+            )
+            if index < 3:
+                laps.append(
+                    GarminLap(index * 2 + 11, 150, 75, 145, 155, 2.0, 500)
+                )
+        laps.append(GarminLap(18, 3000, 930, 155, 165, 3.23, 310))
+
+        result = format_result(
+            row,
+            make_match(activity),
+            laps_by_id={"combined": laps},
+        )
+
+        self.assertIn("EL: 3,00 km", result)
+        self.assertIn("4x400 - Splits:\n", result)
+        self.assertIn("1. 0,40 km · 1:30 · 3:45/km · HF 150", result)
+        self.assertIn("4. 0,40 km · 1:30 · 3:45/km · HF 153", result)
+        self.assertIn("BAL 4x100 - Splits:\n", result)
+        self.assertIn("1. 0,10 km · 30'' · 5:00/km · HF 150", result)
+        self.assertIn("AL: 3,00 km", result)
+
     def test_time_based_interval_session_uses_effort_lap_paces(self):
         row = PlanRow(
             row=5,
@@ -635,6 +676,71 @@ class ResultFormatterTests(unittest.TestCase):
         self.assertIn("8. 0,15 km · 35'' · 3:53/km · HF 140", result)
         self.assertNotIn("2,54 km · 5:11/km · HF 141", result)
         self.assertNotIn("Abweichend vom Plan", result)
+
+    def test_easy_run_and_ballanlaeufe_split_within_one_activity(self):
+        row = PlanRow(
+            row=4,
+            plan="8km DL (Puls 145-155)\nBAL 8x200m\n2km ausl.",
+            workout_types=[
+                WorkoutType.INTERVALS,
+                WorkoutType.EASY_RUN,
+            ],
+        )
+        activity = make_activity(distance_km=12.46, avg_hr=145, pace=324)
+        activity.activity_id = "combined-bal"
+        laps = [GarminLap(1, 8000, 2600, 140, 150, 3.08, 325)]
+        for index in range(8):
+            laps.append(
+                GarminLap(index * 2 + 2, 150, 35, 145 + index, 155, 4.29, 233)
+            )
+            if index < 7:
+                laps.append(
+                    GarminLap(index * 2 + 3, 180, 70, 140, 150, 2.57, 389)
+                )
+        laps.append(GarminLap(17, 2000, 600, 145, 155, 3.33, 300))
+
+        result = format_result(
+            row,
+            make_match(activity),
+            laps_by_id={"combined-bal": laps},
+        )
+
+        self.assertTrue(result.startswith("8,00 km · 5:25/km · HF 140"))
+        self.assertIn("BAL 8x200 - Splits:\n", result)
+        self.assertIn("1. 0,15 km · 35'' · 3:53/km · HF 145", result)
+        self.assertIn("8. 0,15 km · 35'' · 3:53/km · HF 152", result)
+        self.assertIn("AL: 2,00 km · 5:00/km · HF 145", result)
+        self.assertNotIn("12,46 km", result)
+
+    def test_treppenlauf_splits_can_be_extracted_from_a_combined_run(self):
+        row = PlanRow(
+            row=4,
+            plan="3km einl.\n4x100m Treppenläufe\n2km ausl.",
+            workout_types=[WorkoutType.INTERVALS, WorkoutType.EASY_RUN],
+        )
+        activity = make_activity(distance_km=5.8, avg_hr=145, pace=300)
+        activity.activity_id = "combined-stairs"
+        laps = [GarminLap(1, 3000, 900, 135, 145, 3.33, 300)]
+        for index in range(4):
+            laps.append(
+                GarminLap(index * 2 + 2, 100, 30, 150 + index, 160, 3.33, 300)
+            )
+            if index < 3:
+                laps.append(
+                    GarminLap(index * 2 + 3, 100, 90, 145, 155, 1.11, 900)
+                )
+        laps.append(GarminLap(9, 2000, 620, 150, 160, 3.23, 310))
+
+        result = format_result(
+            row,
+            make_match(activity),
+            laps_by_id={"combined-stairs": laps},
+        )
+
+        self.assertIn("EL: 3,00 km", result)
+        self.assertIn("Treppenlauf 4x100 - Splits:\n", result)
+        self.assertIn("1. 0,10 km · 30'' · 5:00/km · HF 150", result)
+        self.assertIn("AL: 2,00 km · 5:10/km · HF 150", result)
 
     def test_sprints_in_warmup_do_not_emit_lap_results(self):
         row = PlanRow(

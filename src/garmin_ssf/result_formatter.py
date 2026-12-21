@@ -34,11 +34,17 @@ UNTRACKED_EFFORTS_RE = re.compile(
     r"|\bSteigerungslauf\b|\bSteigerungsläufe\b|\bSteigerungen\b"
     r"|\bBS\b|\bBeschleunigungslauf\b|\bBeschleunigungsläufe\b|\bSprints?\b"
     r"|\bBAL\b|\bBerganläuf(?:e|en)?\b"
+    r"|\bTreppenläuf(?:e|en)?\b|\bStufenläuf(?:e|en)?\b"
     r")",
     re.IGNORECASE,
 )
 PROGRESSIVE_RUN_RE = re.compile(r"\b(?:gesteigert|progressiv)\b", re.IGNORECASE)
 BALLANLAUF_RE = re.compile(r"\bBAL\b|\bBerganläuf(?:e|en)?\b", re.IGNORECASE)
+SPECIAL_EFFORT_RE = re.compile(
+    r"\bBAL\b|\bBerganläuf(?:e|en)?\b|\bTreppenläuf(?:e|en)?\b|"
+    r"\bStufenläuf(?:e|en)?\b",
+    re.IGNORECASE,
+)
 PACE_SEGMENT_RE = re.compile(
     r"\b\d+(?:[.,]\d+)?\s*km\s*(?:in\s*)?"
     r"\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\s*(?:min)?\b",
@@ -46,6 +52,7 @@ PACE_SEGMENT_RE = re.compile(
 )
 
 MAX_INTERVAL_PACE = 260
+MAX_SPECIAL_EFFORT_PACE = 420
 
 
 def _hr(value: float | None) -> str | None:
@@ -314,12 +321,12 @@ def _time_interval_specs(plan: str | None) -> list[tuple[int, float]]:
     return specs
 
 
-def _ballanlauf_specs(plan: str | None) -> list[tuple[int, list[float]]]:
+def _special_effort_specs(plan: str | None) -> list[tuple[int, list[float]]]:
     if not plan:
         return []
     specs: list[tuple[int, list[float]]] = []
     for line in plan.splitlines():
-        if not BALLANLAUF_RE.search(line):
+        if not SPECIAL_EFFORT_RE.search(line):
             continue
         for match in INTERVAL_BLOCK_RE.finditer(line):
             sequence = match.group("sequence") or match.group("single") or ""
@@ -330,6 +337,28 @@ def _ballanlauf_specs(plan: str | None) -> list[tuple[int, list[float]]]:
             if distances:
                 specs.append((int(match.group("count")), distances))
     return specs
+
+
+def _special_effort_label(plan: str | None) -> str | None:
+    if not plan:
+        return None
+    labels: list[str] = []
+    for line in plan.splitlines():
+        if not SPECIAL_EFFORT_RE.search(line):
+            continue
+        line_specs: list[tuple[int, list[float]]] = []
+        for match in INTERVAL_BLOCK_RE.finditer(line):
+            sequence = match.group("sequence") or match.group("single") or ""
+            distances = [
+                float(value.replace(",", "."))
+                for value in METER_RE.findall(sequence)
+            ]
+            if distances:
+                line_specs.append((int(match.group("count")), distances))
+        unit = "BAL" if BALLANLAUF_RE.search(line) else "Treppenlauf"
+        detail = _distance_specs_label(line_specs)
+        labels.append(f"{unit} {detail}".strip())
+    return " + ".join(labels) if labels else None
 
 
 def _distance_specs_label(specs: list[tuple[int, list[float]]]) -> str | None:
@@ -363,18 +392,18 @@ def _interval_split_label(plan: str | None) -> str | None:
     return _distance_specs_label(_interval_specs(plan))
 
 
-def _find_interval_laps(
+def _find_interval_lap_indices(
     laps: list[GarminLap], specs: list[tuple[int, list[float]]]
-) -> list[GarminLap]:
+) -> list[int]:
     targets = [
         distance
         for repetitions, distances in specs
         for _ in range(repetitions)
         for distance in distances
     ]
-    selected: list[GarminLap] = []
+    selected: list[int] = []
     target_index = 0
-    for lap in laps:
+    for lap_index, lap in enumerate(laps):
         if target_index >= len(targets):
             break
         if (
@@ -388,22 +417,64 @@ def _find_interval_laps(
         target = targets[target_index]
         tolerance = max(80.0, target * 0.25)
         if abs(target - lap.distance_m) <= tolerance:
-            selected.append(lap)
+            selected.append(lap_index)
             target_index += 1
     return selected
 
 
-def _find_time_interval_laps(
-    laps: list[GarminLap], specs: list[tuple[int, float]]
+def _find_interval_laps(
+    laps: list[GarminLap], specs: list[tuple[int, list[float]]]
 ) -> list[GarminLap]:
+    return [
+        laps[index] for index in _find_interval_lap_indices(laps, specs)
+    ]
+
+
+def _find_special_effort_lap_indices(
+    laps: list[GarminLap], specs: list[tuple[int, list[float]]]
+) -> list[int]:
+    selected: set[int] = set()
+    targets = [
+        distance
+        for repetitions, distances in specs
+        for _ in range(repetitions)
+        for distance in distances
+    ]
+    for target in targets:
+        candidates = [
+            index
+            for index, lap in enumerate(laps)
+            if index not in selected
+            and lap.distance_m
+            and lap.duration_seconds
+            and lap.avg_pace_sec_per_km
+            and lap.avg_pace_sec_per_km <= MAX_SPECIAL_EFFORT_PACE
+            and abs(target - lap.distance_m) <= max(80.0, target * 0.25)
+        ]
+        if not candidates:
+            continue
+        best = min(
+            candidates,
+            key=lambda index: (
+                laps[index].avg_pace_sec_per_km or float("inf"),
+                index,
+            ),
+        )
+        selected.add(best)
+    return sorted(selected)
+
+
+def _find_time_interval_lap_indices(
+    laps: list[GarminLap], specs: list[tuple[int, float]]
+) -> list[int]:
     targets = [
         duration
         for repetitions, duration in specs
         for _ in range(repetitions)
     ]
-    selected: list[GarminLap] = []
+    selected: list[int] = []
     target_index = 0
-    for lap in laps:
+    for lap_index, lap in enumerate(laps):
         if target_index >= len(targets):
             break
         if (
@@ -415,9 +486,18 @@ def _find_time_interval_laps(
             continue
         target = targets[target_index]
         if abs(target - lap.duration_seconds) <= max(20.0, target * 0.2):
-            selected.append(lap)
+            selected.append(lap_index)
             target_index += 1
     return selected
+
+
+def _find_time_interval_laps(
+    laps: list[GarminLap], specs: list[tuple[int, float]]
+) -> list[GarminLap]:
+    return [
+        laps[index]
+        for index in _find_time_interval_lap_indices(laps, specs)
+    ]
 
 
 def _looks_like_interval_session(laps: list[GarminLap]) -> bool:
@@ -479,23 +559,28 @@ def _format_interval_session(
     if not specs and not time_specs:
         return None
 
-    candidates: list[tuple[int, GarminActivity, list[GarminLap]]] = []
+    candidates: list[
+        tuple[int, GarminActivity, list[GarminLap], list[int]]
+    ] = []
     for activity in activities:
         if activity_family(activity) not in RUN_TYPES:
             continue
         activity_laps = laps_by_id.get(activity.activity_id, [])
-        selected = (
-            _find_interval_laps(activity_laps, specs)
+        selected_indices = (
+            _find_interval_lap_indices(activity_laps, specs)
             if specs
-            else _find_time_interval_laps(activity_laps, time_specs)
+            else _find_time_interval_lap_indices(activity_laps, time_specs)
         )
+        selected = [activity_laps[index] for index in selected_indices]
         if selected:
-            candidates.append((len(selected), activity, selected))
+            candidates.append(
+                (len(selected), activity, selected, selected_indices)
+            )
     if not candidates:
         return None
 
     candidates.sort(key=lambda item: (-item[0], item[1].activity_id))
-    _count, interval_activity, selected = candidates[0]
+    _count, interval_activity, selected, selected_indices = candidates[0]
 
     split_lines = _format_lap_splits(selected)
     if not split_lines:
@@ -506,6 +591,37 @@ def _format_interval_session(
     ]
 
     used = {interval_activity.activity_id}
+    work_indices = list(selected_indices)
+    special_result = _format_special_effort_splits(
+        row, activities, laps_by_id
+    )
+    if special_result:
+        special_activity_id, special_lines, special_indices = special_result
+        if special_activity_id == interval_activity.activity_id:
+            special_indices = [
+                index for index in special_indices if index not in selected_indices
+            ]
+            special_laps = [
+                laps_by_id[special_activity_id][index]
+                for index in special_indices
+            ]
+            special_split_lines = _format_lap_splits(special_laps)
+            if special_split_lines:
+                special_lines = [
+                    special_lines[0],
+                    *special_split_lines,
+                ]
+                work_indices.extend(special_indices)
+            else:
+                special_lines = []
+        if special_lines:
+            used.add(special_activity_id)
+            al_index = next(
+                (index for index, line in enumerate(lines) if line.startswith("AL:")),
+                len(lines),
+            )
+            lines[al_index:al_index] = special_lines
+
     others = [
         activity
         for activity in activities
@@ -527,43 +643,123 @@ def _format_interval_session(
         lines.insert(0, f"EL: {format_km(easy_start.distance_km)} km")
         used.add(easy_start.activity_id)
         others = [activity for activity in others if activity.activity_id not in used]
+    elif _easy_hint(row.plan, "einl") is not None:
+        prefix_laps = laps_by_id.get(interval_activity.activity_id, [])[
+            : min(work_indices)
+        ]
+        prefix_distance = sum(lap.distance_m or 0 for lap in prefix_laps)
+        if prefix_distance > 0:
+            lines.insert(0, f"EL: {format_km(prefix_distance / 1000)} km")
 
     easy_end = pick(_easy_hint(row.plan, "ausl"))
     if easy_end:
         lines.append(f"AL: {format_km(easy_end.distance_km)} km")
         used.add(easy_end.activity_id)
+    elif _easy_hint(row.plan, "ausl") is not None:
+        suffix_laps = laps_by_id.get(interval_activity.activity_id, [])[
+            max(work_indices) + 1 :
+        ]
+        suffix_distance = sum(lap.distance_m or 0 for lap in suffix_laps)
+        if suffix_distance > 0:
+            lines.append(f"AL: {format_km(suffix_distance / 1000)} km")
 
     return lines, used
 
 
-def _format_ballanlauf_splits(
+def _format_special_effort_splits(
     row: PlanRow,
     activities: list[GarminActivity],
     laps_by_id: dict[str, list[GarminLap]],
-) -> tuple[str, list[str]] | None:
-    specs = _ballanlauf_specs(row.plan)
+) -> tuple[str, list[str], list[int]] | None:
+    specs = _special_effort_specs(row.plan)
     if not specs:
         return None
 
-    candidates: list[tuple[int, GarminActivity, list[GarminLap]]] = []
+    candidates: list[tuple[int, GarminActivity, list[GarminLap], list[int]]] = []
     for activity in activities:
         if activity_family(activity) not in RUN_TYPES:
             continue
-        selected = _find_interval_laps(
-            laps_by_id.get(activity.activity_id, []), specs
-        )
+        activity_laps = laps_by_id.get(activity.activity_id, [])
+        indices = _find_special_effort_lap_indices(activity_laps, specs)
+        selected = [activity_laps[index] for index in indices]
         if selected:
-            candidates.append((len(selected), activity, selected))
+            candidates.append((len(selected), activity, selected, indices))
     if not candidates:
         return None
 
     candidates.sort(key=lambda item: (-item[0], item[1].activity_id))
-    _count, activity, selected = candidates[0]
+    _count, activity, selected, indices = candidates[0]
     split_lines = _format_lap_splits(selected)
     if not split_lines:
         return None
-    label = _distance_specs_label(specs) or "Berganläufe"
-    return activity.activity_id, [f"BAL {label} - Splits:", *split_lines]
+    label = _special_effort_label(row.plan) or "Lauf-ABC"
+    return (
+        activity.activity_id,
+        [f"{label} - Splits:", *split_lines],
+        indices,
+    )
+
+
+def _planned_easy_segment_before_special(
+    plan: str | None,
+) -> tuple[str | None, float | None]:
+    if not plan:
+        return None, None
+    before: list[str] = []
+    for line in plan.splitlines():
+        if SPECIAL_EFFORT_RE.search(line):
+            break
+        before.append(line)
+    if not before:
+        return None, None
+    preceding_plan = "\n".join(before)
+    warmup = next(
+        (
+            match
+            for match in EASY_SEGMENT_RE.finditer(preceding_plan)
+            if match.group(2).lower().rstrip(".") in {"einl", "eil"}
+        ),
+        None,
+    )
+    distance = warmup or re.search(
+        r"(\d+(?:[.,]\d+)?)\s*km\s*(?:DL|GA1DL)\b",
+        preceding_plan,
+        re.IGNORECASE,
+    )
+    if not warmup and not re.search(
+        r"\b(?:DL|GA1DL)\b", preceding_plan, re.IGNORECASE
+    ):
+        return None, None
+    target_km = (
+        float(distance.group(1).replace(",", ".")) if distance else None
+    )
+    return ("EL" if warmup else "DL"), target_km
+
+
+def _format_lap_segment(laps: list[GarminLap]) -> str | None:
+    valid_laps = [
+        lap
+        for lap in laps
+        if lap.distance_m and lap.duration_seconds
+    ]
+    distance_m = sum(lap.distance_m or 0 for lap in valid_laps)
+    duration = sum(lap.duration_seconds or 0 for lap in valid_laps)
+    if distance_m <= 0 or duration <= 0:
+        return None
+
+    parts = [
+        f"{format_km(distance_m / 1000)} km",
+        f"{_pace_value(duration / (distance_m / 1000))}/km",
+    ]
+    hr_laps = [lap for lap in valid_laps if lap.avg_hr is not None]
+    hr_duration = sum(lap.duration_seconds or 0 for lap in hr_laps)
+    if hr_duration:
+        avg_hr = sum(
+            (lap.avg_hr or 0) * (lap.duration_seconds or 0)
+            for lap in hr_laps
+        ) / hr_duration
+        parts.append(f"HF {int(round(avg_hr))}")
+    return " · ".join(parts)
 
 
 def _has_deviation(
@@ -693,20 +889,20 @@ def format_result(
                 lines.append(notes.strip())
             return "\n".join(lines)
 
-    ballanlauf_result = (
-        _format_ballanlauf_splits(row, activities, lap_map)
+    special_effort_result = (
+        _format_special_effort_splits(row, activities, lap_map)
         if WorkoutType.RACE not in row.workout_types
         else None
     )
     visible_activities = activities
     if (
-        ballanlauf_result
-        and ballanlauf_result[0] != match.activity.activity_id
+        special_effort_result
+        and special_effort_result[0] != match.activity.activity_id
     ):
         visible_activities = [
             activity
             for activity in activities
-            if activity.activity_id != ballanlauf_result[0]
+            if activity.activity_id != special_effort_result[0]
         ]
 
     lines = [
@@ -718,7 +914,7 @@ def format_result(
         for activity in visible_activities
     ]
 
-    if ballanlauf_result:
+    if special_effort_result:
         primary_index = next(
             (
                 index
@@ -727,7 +923,55 @@ def format_result(
             ),
             0,
         )
-        lines[primary_index + 1 : primary_index + 1] = ballanlauf_result[1]
+        special_activity_id, special_lines, special_indices = special_effort_result
+        if special_activity_id == match.activity.activity_id:
+            activity_laps = lap_map.get(special_activity_id, [])
+            preceding = [
+                lap
+                for index, lap in enumerate(activity_laps)
+                if index < special_indices[0]
+            ]
+            easy_segment_kind, target_km = _planned_easy_segment_before_special(
+                row.plan
+            )
+            prefix_distance_km = sum(
+                lap.distance_m or 0 for lap in preceding
+            ) / 1000
+            if (
+                easy_segment_kind is not None
+                and preceding
+                and (
+                    target_km is None
+                    or abs(prefix_distance_km - target_km)
+                    <= max(0.5, target_km * 0.15)
+                )
+            ):
+                segment_result = _format_lap_segment(preceding)
+                if segment_result:
+                    lines[primary_index] = (
+                        f"EL: {format_km(prefix_distance_km)} km"
+                        if easy_segment_kind == "EL"
+                        else segment_result
+                    )
+            lines[primary_index + 1 : primary_index + 1] = special_lines
+
+            after_plan = False
+            has_cooldown = False
+            for line in (row.plan or "").splitlines():
+                if SPECIAL_EFFORT_RE.search(line):
+                    after_plan = True
+                    continue
+                if after_plan and EASY_SEGMENT_RE.search(line):
+                    if "ausl" in line.casefold():
+                        has_cooldown = True
+            if has_cooldown and special_indices[-1] + 1 < len(activity_laps):
+                cooldown = _format_lap_segment(
+                    activity_laps[special_indices[-1] + 1 :]
+                )
+                if cooldown:
+                    lines.append(f"AL: {cooldown}")
+        else:
+            lines[primary_index + 1 : primary_index + 1] = special_lines
 
     if WorkoutType.RACE in row.workout_types and row.plan:
         label = next(
