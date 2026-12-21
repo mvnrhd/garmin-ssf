@@ -32,6 +32,11 @@ UNTRACKED_EFFORTS_RE = re.compile(
     re.IGNORECASE,
 )
 PROGRESSIVE_RUN_RE = re.compile(r"\b(?:gesteigert|progressiv)\b", re.IGNORECASE)
+PACE_SEGMENT_RE = re.compile(
+    r"\b\d+(?:[.,]\d+)?\s*km\s*(?:in\s*)?"
+    r"\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\s*(?:min)?\b",
+    re.IGNORECASE,
+)
 
 MAX_INTERVAL_PACE = 260
 
@@ -186,6 +191,18 @@ def _format_lap_splits(
             details.append(f"HF {heart}")
         lines.append(f"{distance} km: {' · '.join(details)}")
     return lines
+
+
+def _has_multiple_pace_segments(plan: str | None) -> bool:
+    return bool(plan and len(PACE_SEGMENT_RE.findall(plan)) >= 2)
+
+
+def _append_lap_splits(lines: list[str], splits: list[str]) -> None:
+    if not splits:
+        return
+    if lines:
+        lines[0] = f"{lines[0]}; Splits:"
+    lines.extend(splits)
 
 
 def _interval_specs(plan: str | None) -> list[tuple[int, list[float]]]:
@@ -449,8 +466,20 @@ def _has_deviation(
         _looks_like_interval_session(laps_by_id.get(activity.activity_id, []))
         for activity in run_activities
     )
-    planned_intervals = bool(_interval_specs(row.plan))
-    return actual_intervals and not planned_intervals
+    interval_specs = _interval_specs(row.plan)
+    if interval_specs:
+        has_detailed_laps = any(
+            len(laps_by_id.get(activity.activity_id, [])) > 1
+            for activity in run_activities
+        )
+        matches_planned_intervals = any(
+            _find_interval_laps(
+                laps_by_id.get(activity.activity_id, []), interval_specs
+            )
+            for activity in run_activities
+        )
+        return has_detailed_laps and not matches_planned_intervals
+    return actual_intervals
 
 
 def format_result(
@@ -539,25 +568,30 @@ def format_result(
         and activity_family(match.activity) in RUN_TYPES
         and laps
     ):
-        lines.extend(_format_lap_splits(laps, match.activity))
+        _append_lap_splits(lines, _format_lap_splits(laps, match.activity))
 
     has_untracked_efforts = bool(
         UNTRACKED_EFFORTS_RE.search(row.plan or "")
     ) and not _interval_specs(row.plan)
+    individual_splits = (
+        WorkoutType.DEVELOPMENT_RUN in row.workout_types
+        or bool(PROGRESSIVE_RUN_RE.search(row.plan or ""))
+        or _has_multiple_pace_segments(row.plan)
+    )
     if (
         laps
         and WorkoutType.RACE not in row.workout_types
         and activity_family(match.activity) == WorkoutType.EASY_RUN
-        and not has_untracked_efforts
-        and (
-            WorkoutType.INTERVALS in row.workout_types
-            or WorkoutType.LONG_RUN in row.workout_types
-            or PROGRESSIVE_RUN_RE.search(row.plan or "")
-        )
     ):
-        if PROGRESSIVE_RUN_RE.search(row.plan or ""):
-            lines.extend(_format_lap_splits(laps, match.activity))
-        else:
+        if individual_splits:
+            _append_lap_splits(lines, _format_lap_splits(laps, match.activity))
+        elif (
+            not has_untracked_efforts
+            and (
+                WorkoutType.INTERVALS in row.workout_types
+                or WorkoutType.LONG_RUN in row.workout_types
+            )
+        ):
             lines.append(_format_laps(laps))
 
     if notes and notes.strip():

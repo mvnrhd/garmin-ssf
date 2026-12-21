@@ -57,6 +57,41 @@ class ResultFormatterTests(unittest.TestCase):
         self.assertIn("1:41–1:42", result)
         self.assertIn("HF 144–162", result)
 
+    def test_planned_intervals_mark_deviation_when_detailed_laps_do_not_match(self):
+        row = PlanRow(
+            row=4,
+            plan="3km einl.\n5x600m / 5x400m\n3km ausl.",
+            workout_types=[WorkoutType.INTERVALS],
+        )
+        short_run = make_activity(distance_km=1.56, avg_hr=171, pace=228)
+        short_run.activity_id = "short"
+        main_run = make_activity(distance_km=9.81, avg_hr=154, pace=250)
+        main_run.activity_id = "main"
+        main_run.start_local = datetime(2026, 8, 19, 17, 37)
+        other_run = make_activity(distance_km=1.51, avg_hr=164, pace=274)
+        other_run.activity_id = "other"
+        other_run.start_local = datetime(2026, 8, 19, 18, 30)
+        match = make_match(short_run, alternatives=[main_run, other_run])
+        laps_by_id = {
+            "short": [GarminLap(1, 1560, 355, 171, 191, 4.388, 228)],
+            "main": [
+                GarminLap(1, 2207, 612, 130, 150, 3.597, 278),
+                GarminLap(2, 5000, 1145, 162, 180, 4.367, 229),
+                GarminLap(3, 1132, 360, 160, 177, 3.144, 319),
+                GarminLap(4, 1468, 332, 167, 182, 4.422, 227),
+            ],
+            "other": [GarminLap(1, 1512, 414, 164, 174, 3.652, 274)],
+        }
+
+        result = format_result(
+            row,
+            match,
+            laps=laps_by_id["short"],
+            laps_by_id=laps_by_id,
+        )
+
+        self.assertTrue(result.startswith("Abweichend vom Plan\n"))
+
     def test_long_laps_show_pace_range(self):
         row = PlanRow(row=4, workout_types=[WorkoutType.LONG_RUN])
         laps = [
@@ -86,6 +121,7 @@ class ResultFormatterTests(unittest.TestCase):
 
         result = format_result(row, make_match(make_activity()), laps=laps)
 
+        self.assertIn("HF 139; Splits:\n", result)
         self.assertIn("3,00 km: 14:23 · 4:48/km · HF 133", result)
         self.assertIn("5,00 km: 22:45 · 4:33/km · HF 147", result)
         self.assertIn("5,00 km: 21:24 · 4:17/km · HF 160", result)
@@ -107,6 +143,63 @@ class ResultFormatterTests(unittest.TestCase):
         result = format_result(row, make_match(activity), laps=[total_lap])
 
         self.assertEqual(result, "20,21 km · 5:07/km · HF 136")
+
+    def test_development_run_lists_garmin_laps_separately(self):
+        activity = make_activity(distance_km=15.76, avg_hr=153, pace=266)
+        activity.duration_seconds = 4188.457
+        row = PlanRow(
+            row=4,
+            plan=(
+                "2km einl. (u. dann direkt in den zügigen DL übergehen)\n"
+                "12km Entw.-DL (Puls 155-165)\n"
+                "2km ausl."
+            ),
+            workout_types=[WorkoutType.DEVELOPMENT_RUN, WorkoutType.EASY_RUN],
+        )
+        laps = [
+            GarminLap(1, 1998.71, 571.223, 124, 140, 3.499, 285.796),
+            GarminLap(2, 11998.62, 3093.815, 163, 174, 3.878, 257.865),
+            GarminLap(3, 1766.12, 523.419, 158, 170, 3.374, 296.384),
+        ]
+
+        result = format_result(row, make_match(activity), laps=laps)
+
+        self.assertIn("HF 153; Splits:\n", result)
+        self.assertIn("2,00 km: 9:31 · 4:46/km · HF 124", result)
+        self.assertIn("12,00 km: 51:34 · 4:18/km · HF 163", result)
+        self.assertIn("1,77 km: 8:43 · 4:56/km · HF 158", result)
+        self.assertNotIn("3 Laps:", result)
+
+    def test_long_run_with_multiple_pace_segments_lists_each_split(self):
+        activity = make_activity(distance_km=25.01, avg_hr=146, pace=278)
+        activity.duration_seconds = 6963.09
+        row = PlanRow(
+            row=4,
+            plan=(
+                "25km DL\n"
+                "15km in 5:10-5:15min / 7km in 3:50-4:00min / "
+                "3km 4:50-4:55min\n"
+                "5x100m Steig."
+            ),
+            workout_types=[
+                WorkoutType.LONG_RUN,
+                WorkoutType.INTERVALS,
+                WorkoutType.EASY_RUN,
+            ],
+        )
+        laps = [
+            GarminLap(1, 14999.07, 4462.424, 138, 154, 3.361, 297.530),
+            GarminLap(2, 7003.01, 1636.939, 155, 172, 4.278, 233.754),
+            GarminLap(3, 3003.92, 863.727, 154, 171, 3.478, 287.522),
+        ]
+
+        result = format_result(row, make_match(activity), laps=laps)
+
+        self.assertIn("HF 146; Splits:\n", result)
+        self.assertIn("15,00 km: 74:22 · 4:58/km · HF 138", result)
+        self.assertIn("7,00 km: 27:17 · 3:54/km · HF 155", result)
+        self.assertIn("3,00 km: 14:24 · 4:48/km · HF 154", result)
+        self.assertNotIn("3 Laps:", result)
 
     def test_not_found(self):
         row = PlanRow(row=4, workout_types=[WorkoutType.EASY_RUN])
@@ -228,6 +321,7 @@ class ResultFormatterTests(unittest.TestCase):
         )
 
         self.assertIn("Nippeser Geländelauf · 5,00 km", result)
+        self.assertIn("HF 160; Splits:\n", result)
         self.assertIn("1,00 km: 4:05 · 4:05/km · HF 150", result)
         self.assertIn("1,00 km: 3:55 · 3:55/km · HF 162", result)
         self.assertNotIn("2,73 km", result)
