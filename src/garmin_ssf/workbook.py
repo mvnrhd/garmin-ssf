@@ -227,15 +227,41 @@ def filter_plan(
             return False
         return True
 
+    rows = [row for row in plan.rows if keep(row)]
+    kept_row_numbers = {row.row for row in rows}
+    kept_weeks = {row.week_number for row in rows}
+    weeks = [
+        replace(
+            block,
+            day_rows=[
+                row_number
+                for row_number in block.day_rows
+                if row_number in kept_row_numbers
+            ],
+        )
+        for block in plan.weeks
+        if (week is None or block.week_number == week)
+        and block.week_number in kept_weeks
+    ]
+    branches = [
+        replace(
+            branch,
+            rows=[
+                row_number
+                for row_number in branch.rows
+                if row_number in kept_row_numbers
+            ],
+        )
+        for branch in plan.branches
+        if (week is None or branch.week_number == week)
+        and any(row_number in kept_row_numbers for row_number in branch.rows)
+    ]
+
     return replace(
         plan,
-        rows=[row for row in plan.rows if keep(row)],
-        weeks=[block for block in plan.weeks if week is None or block.week_number == week],
-        branches=[
-            branch
-            for branch in plan.branches
-            if week is None or branch.week_number == week
-        ],
+        rows=rows,
+        weeks=weeks,
+        branches=branches,
     )
 
 

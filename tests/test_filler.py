@@ -1,7 +1,7 @@
 import json
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -71,6 +71,52 @@ def write_cache(directory, name):
 
 
 class FillerTests(unittest.TestCase):
+    def test_future_branch_rows_are_left_completely_unchanged(self):
+        future_date = date.today() + timedelta(days=2)
+        row = PlanRow(
+            row=5,
+            date=datetime.combine(future_date, datetime.min.time()),
+            week_number=future_date.isocalendar().week,
+            kind=RowKind.DAY,
+            plan="10km DL",
+            result="Wenn kein Wettkampf:\n8km DL\nNotiz: zukünftige Einheit",
+            manual_note="zukünftige Einheit",
+            content_kind=ContentKind.ALTERNATIVE,
+            workout_types=[WorkoutType.EASY_RUN],
+            branch_hint="Wenn kein Wettkampf",
+            branch_group=1,
+        )
+        plan = TrainingPlan(
+            path=Path("plan.xlsx"),
+            sheet_name="Tabelle1",
+            rows=[row],
+            weeks=[
+                WeekBlock(
+                    f"{row.week_number}. KW.",
+                    row.week_number,
+                    row.row,
+                    row.row,
+                    day_rows=[row.row],
+                )
+            ],
+            branches=[
+                BranchGroup(
+                    id=1,
+                    week_number=row.week_number,
+                    rows=[row.row],
+                    date=row.date,
+                    evidence="Wenn kein Wettkampf",
+                )
+            ],
+        )
+
+        fill = build_fill_plan(plan, cache_dir="unused-cache")
+
+        self.assertEqual(fill.changes, [])
+        self.assertEqual(fill.decisions, [])
+        self.assertEqual(fill.matches, {})
+        self.assertEqual(fill.activity_count, 0)
+
     def test_race_title_in_result_activates_weekend_plan_from_result_column(self):
         saturday = datetime(2026, 11, 14)
         sunday = datetime(2026, 11, 15)

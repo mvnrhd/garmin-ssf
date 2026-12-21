@@ -88,7 +88,7 @@ Die Validierung deckt Excel-Parsing, Plan-Erkennung und Garmin-Ergebnisse ab:
 - Tabellenblätter, Tageszeilen und Kalenderwochen werden erkannt.
 - Alle D-Zellen sind klassifiziert (`result`, `alternative`, `note`, `empty`).
 - Wettkampf-Alternativen wie `Wenn Dortmund` werden anhand passender Garmin-Aktivitäten aufgelöst.
-- 128 Unit-Tests laufen grün.
+- 130 Unit-Tests laufen grün.
 - `fill` wurde mit lokalen Excel-Dateien und echten Garmin-Cache-Daten validiert.
 
 ## Installation
@@ -231,6 +231,7 @@ Bei jedem `fill` werden die D-Zellen der ausgewählten Tageszeilen aus den aktue
 |---|---|
 | Garmin-Aktivität vorhanden | aktuelles Ergebnis wird eingetragen |
 | keine Garmin-Aktivität | Zelle wird geleert oder enthält nur die optionale Notiz |
+| zukünftige Einheit | bleibt in C und D einschließlich Formatierung unverändert |
 | erkannter Plantext in D | wird bei einer erkannten Wettkampf-Alternative oder einem Wettkampftitel in D in derselben Woche nach C übernommen |
 | erkannte manuelle Notiz | bleibt erhalten und wird an das Ergebnis angehängt |
 | Wettkampf-Alternative | Szenario wird zuerst bestimmt; danach wird das Ergebnis neu aufgebaut |

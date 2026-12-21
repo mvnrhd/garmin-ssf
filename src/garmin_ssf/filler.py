@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
+from datetime import date
 
 from .activity_mapper import HALF_MARATHON_RACE_REASON, match_plan_rows
 from .branch_resolution import (
@@ -25,6 +26,7 @@ from .models import (
 )
 from .result_formatter import format_result
 from .workout_classifier import classify_workout, extract_planned_km
+from .workbook import filter_plan
 
 RACE_TITLE_RE = re.compile(
     r"\b(?:wettkampf|race|run|cross(?:lauf)?|jump\s*(?:u\.|and|&)?\s*run|stadtlauf|hm|marathon|"
@@ -356,6 +358,18 @@ def build_fill_plan(
     scenario_override: str | None = None,
     notes: dict[int, str | None] | None = None,
 ) -> FillPlan:
+    plan = filter_plan(plan, date_to=date.today())
+    if not any(
+        row.kind == RowKind.DAY and row.date is not None
+        for row in plan.rows
+    ):
+        return FillPlan(
+            changes=[],
+            decisions=[],
+            matches={},
+            activity_count=0,
+        )
+
     start = min(
         (row.date.date() for row in plan.rows if row.date and row.kind == RowKind.DAY),
         default=None,

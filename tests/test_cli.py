@@ -1,15 +1,107 @@
 import tempfile
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from garmin_ssf import cli
-from garmin_ssf.models import WorkoutType
+from garmin_ssf.models import (
+    ContentKind,
+    PlanRow,
+    RowKind,
+    TrainingPlan,
+    WeekBlock,
+    WorkoutType,
+)
 
 
 class FillDataTests(unittest.TestCase):
+    def test_fill_excludes_future_rows_from_results_and_formatting(self):
+        today = date.today()
+        past = PlanRow(
+            row=5,
+            date=datetime.combine(today - timedelta(days=1), datetime.min.time()),
+            week_number=(today - timedelta(days=1)).isocalendar().week,
+            kind=RowKind.DAY,
+            plan="5km DL",
+            content_kind=ContentKind.EMPTY,
+            workout_types=[WorkoutType.EASY_RUN],
+        )
+        future = PlanRow(
+            row=6,
+            date=datetime.combine(today + timedelta(days=1), datetime.min.time()),
+            week_number=(today + timedelta(days=1)).isocalendar().week,
+            kind=RowKind.DAY,
+            plan="8km DL",
+            result="Notiz für die Zukunft",
+            content_kind=ContentKind.NOTE,
+            workout_types=[WorkoutType.EASY_RUN],
+        )
+        plan = TrainingPlan(
+            path=Path("plan.xlsx"),
+            sheet_name="Tabelle1",
+            rows=[past, future],
+            weeks=[
+                WeekBlock(
+                    f"{past.week_number}. KW.",
+                    past.week_number,
+                    past.row,
+                    past.row,
+                    day_rows=[past.row],
+                ),
+                WeekBlock(
+                    f"{future.week_number}. KW.",
+                    future.week_number,
+                    future.row,
+                    future.row,
+                    day_rows=[future.row],
+                ),
+            ],
+        )
+        args = SimpleNamespace(
+            file="plan.xlsx",
+            output=None,
+            dry_run=True,
+            no_backup=False,
+            no_note_prompt=True,
+            notes=None,
+            race=False,
+            no_race=False,
+            cache_dir="cache",
+        )
+        fill_result = SimpleNamespace(
+            changes=[],
+            decisions=[],
+            matches={},
+            activity_count=0,
+        )
+
+        with (
+            patch.object(cli, "_filtered", return_value=plan),
+            patch.object(
+                cli,
+                "_ensure_fill_data",
+                return_value=("cache", "activities.json", 0, 0),
+            ) as ensure_data,
+            patch.object(cli, "build_fill_plan", return_value=fill_result) as build,
+            patch.object(cli, "count_placeholder_fonts", return_value=0) as placeholders,
+            patch.object(cli, "count_note_font_fixes", return_value=0) as note_fonts,
+            patch.object(
+                cli, "count_result_rows_needing_fit", return_value=0
+            ) as row_fit,
+        ):
+            self.assertEqual(cli.cmd_fill(args), 0)
+
+        filtered_plan = ensure_data.call_args.args[0]
+        self.assertEqual([row.row for row in filtered_plan.rows], [past.row])
+        self.assertEqual(
+            [row.row for row in build.call_args.args[0].rows], [past.row]
+        )
+        placeholders.assert_called_once_with("plan.xlsx", "Tabelle1", [past.row])
+        note_fonts.assert_called_once_with("plan.xlsx", "Tabelle1", [past.row])
+        row_fit.assert_called_once_with("plan.xlsx", "Tabelle1", [past.row])
+
     def test_output_target_copies_source_and_backs_up_existing_target(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "source.xlsx"

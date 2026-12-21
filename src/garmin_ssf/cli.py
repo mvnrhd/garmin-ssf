@@ -397,10 +397,29 @@ def _collect_activity_notes(rows, fill_plan, args) -> dict[int, str | None]:
 
 
 def cmd_fill(args: argparse.Namespace) -> int:
-    shown = _filtered(args)
-    activity_source, activity_cache, laps_fetched, laps_cached = _ensure_fill_data(
-        shown, args
+    selected = _filtered(args)
+    today = date.today()
+    shown = filter_plan(selected, date_to=today)
+    future_rows = sum(
+        1
+        for row in selected.rows
+        if row.kind == RowKind.DAY and row.date and row.date.date() > today
     )
+    has_fillable_rows = any(
+        row.kind == RowKind.DAY and row.date is not None
+        for row in shown.rows
+    )
+    if has_fillable_rows:
+        activity_source, activity_cache, laps_fetched, laps_cached = (
+            _ensure_fill_data(shown, args)
+        )
+    else:
+        activity_source, activity_cache, laps_fetched, laps_cached = (
+            "none",
+            "-",
+            0,
+            0,
+        )
     scenario = None
     if args.race:
         scenario = RACE_SCENARIO
@@ -444,6 +463,8 @@ def cmd_fill(args: argparse.Namespace) -> int:
         print(f"OUTPUT    {output_path}")
     print(f"SHEET     {shown.sheet_name}")
     print(f"WEEKS     {weeks}")
+    if future_rows:
+        print(f"FUTURE    {future_rows} row(s) left unchanged")
     print(f"GARMIN    activities: {activity_source} ({activity_cache})")
     print(f"LAPS      {laps_fetched} fetched; {laps_cached} cached")
     print(f"ACTIVITY  {fill_plan.activity_count}")
