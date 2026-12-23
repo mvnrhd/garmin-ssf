@@ -407,9 +407,6 @@ def _collect_activity_notes(rows, fill_plan, args) -> dict[int, str | None]:
                 activity_notes[row.row] = text.strip()
             continue
 
-        if args.notes and WorkoutType.RACE in row.workout_types:
-            activity_notes[row.row] = args.notes
-            continue
         if args.no_note_prompt:
             continue
 
@@ -702,11 +699,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_plan_arguments(preview_parser)
     preview_parser.add_argument(
-        "--offline",
-        action="store_true",
-        help="Accepted for compatibility; offline is the default",
-    )
-    preview_parser.add_argument(
         "--with-garmin",
         action="store_true",
         help="Fetch Garmin activities and laps to propose result cells",
@@ -727,11 +719,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-race", action="store_true", help="Force the no-Wettkampf scenario"
     )
     fill_parser.add_argument(
-        "--force",
-        action="store_true",
-        help=argparse.SUPPRESS,
-    )
-    fill_parser.add_argument(
         "--dry-run", action="store_true", help="Show changes without writing"
     )
     fill_parser.add_argument(
@@ -747,15 +734,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="JSON file with user-provided quotes and authors (default: quotes.json)",
     )
     fill_parser.add_argument(
-        "--notes",
-        "--race-note",
-        dest="notes",
-        help="Apply one note to race rows; other activities are prompted as usual",
-    )
-    fill_parser.add_argument(
         "--no-note-prompt",
         action="store_true",
-        help="Skip prompts for activities and missed workouts; still apply --notes/--race-note to race rows",
+        help="Skip prompts for activities and missed workouts",
     )
     fill_parser.add_argument("--email", help="Garmin email (or GARMIN_EMAIL)")
     fill_parser.add_argument("--tokenstore", help="Token directory or JSON path")

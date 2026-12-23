@@ -3,7 +3,7 @@ import json
 import os
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -133,7 +133,6 @@ class FillDataTests(unittest.TestCase):
             dry_run=False,
             no_backup=False,
             no_note_prompt=True,
-            notes=None,
             race=False,
             no_race=False,
         )
@@ -234,7 +233,6 @@ class FillDataTests(unittest.TestCase):
             dry_run=True,
             no_backup=False,
             no_note_prompt=True,
-            notes=None,
             race=False,
             no_race=False,
         )
@@ -295,6 +293,20 @@ class FillDataTests(unittest.TestCase):
 
         self.assertEqual(args.output, "filled.xlsx")
 
+    def test_removed_compatibility_and_note_flags_are_rejected(self):
+        parser = cli.build_parser()
+        removed_options = [
+            ["preview", "plan.xlsx", "--offline"],
+            ["fill", "plan.xlsx", "--force"],
+            ["fill", "plan.xlsx", "--notes", "race note"],
+            ["fill", "plan.xlsx", "--race-note", "race note"],
+        ]
+
+        for options in removed_options:
+            with self.subTest(options=options), redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    parser.parse_args(options)
+
     def test_fill_prompts_for_note_when_planned_workout_has_no_activity(self):
         row = SimpleNamespace(
             row=8,
@@ -307,7 +319,7 @@ class FillDataTests(unittest.TestCase):
         fill_plan = SimpleNamespace(
             matches={8: SimpleNamespace(activity=None)}
         )
-        args = SimpleNamespace(no_note_prompt=False, notes=None)
+        args = SimpleNamespace(no_note_prompt=False)
 
         with patch("builtins.input", return_value="krank") as prompt:
             notes = cli._collect_activity_notes([row], fill_plan, args)

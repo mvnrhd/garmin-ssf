@@ -200,13 +200,13 @@ Nothing is written to the Excel file in preview mode.
 .\garmin-ssf.cmd fill "path\to\training-plan.xlsx" --week 21 --output "output\filled-plan.xlsx"
 ```
 
-`fill` fetches current activities for the relevant plan dates and the lap data needed to format matched activities. Activity and lap data are not stored locally. The first online run prompts for your Garmin email, password, and, if required, MFA; the login token is saved for later runs. You do not need to run `login` or `activities` first.
+`fill` fetches current activities for the relevant plan dates and the lap data needed to format matched activities. Activity and lap data are not stored locally. Lap data is fetched through separate per-activity requests; `fill` and `preview --with-garmin` fetch it automatically where needed. The first online run prompts for your Garmin email, password, and, if required, MFA; the login token is saved for later runs. You do not need to run `login` or `activities` first.
 
 With `--output PATH`, a copy of the source file is modified at the specified path; the source remains unchanged. If the output file already exists, it is backed up before being replaced by default.
 
 `--email` or `GARMIN_EMAIL` can avoid the email prompt; `GARMIN_PASSWORD` can optionally be set in non-interactive environments.
 
-Other options include `--week`, `--from`, `--to`, `--output`, `--dry-run`, `--no-backup`, `--race`, `--no-race`, and note-related options.
+Other options include `--week`, `--from`, `--to`, `--output`, `--dry-run`, `--no-backup`, `--race`, `--no-race`, and `--no-note-prompt`.
 
 ### Custom end-of-fill quotes
 
@@ -304,11 +304,10 @@ For races, only the result values are bold. For intervals, individual split line
 Intervals, timed runs, progressive runs, and races use the same `Splits:` structure for individual Garmin laps.
 Multi-line results enable text wrapping and adjust row height when needed so notes remain visible.
 
-Use `--no-note-prompt` to skip prompts in non-interactive runs. `--notes` (alias `--race-note`) applies one shared note only to race rows:
+Use `--no-note-prompt` to skip prompts in non-interactive runs:
 
 ```powershell
 .\garmin-ssf.cmd fill "path\to\training-plan.xlsx" --week 21 --no-note-prompt
-.\garmin-ssf.cmd fill "path\to\training-plan.xlsx" --week 53 --notes "lief gut"
 ```
 
 A new note appends to or replaces a recognized existing note.
