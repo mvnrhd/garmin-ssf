@@ -175,6 +175,15 @@ def _score(
     return score, reasons
 
 
+def _activity_matches_primary_workout(
+    row: PlanRow, activity: GarminActivity
+) -> bool:
+    family = activity_family(activity)
+    if row.primary_workout in RUN_TYPES:
+        return family == WorkoutType.EASY_RUN
+    return family == row.primary_workout
+
+
 def match_plan_rows(
     rows: list[PlanRow], activities: list[GarminActivity]
 ) -> dict[int, ActivityMatch]:
@@ -252,7 +261,6 @@ def find_shifted_workout_rows(
         source_match = matches.get(source.row)
         if (
             source_match is None
-            or source_match.activity is not None
             or source.branch_group is not None
             or source.manual_note
             or not (source.plan or "").strip()
@@ -260,6 +268,17 @@ def find_shifted_workout_rows(
                 set(source.workout_types)
                 - {WorkoutType.UNKNOWN, WorkoutType.REST}
             )
+        ):
+            continue
+
+        source_activities = (
+            [source_match.activity, *source_match.alternatives]
+            if source_match.activity is not None
+            else []
+        )
+        if any(
+            _activity_matches_primary_workout(source, activity)
+            for activity in source_activities
         ):
             continue
 

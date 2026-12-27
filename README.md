@@ -89,7 +89,7 @@ Validation covers Excel parsing, plan detection, and Garmin results:
 - All column D cells are classified (`result`, `alternative`, `note`, `empty`).
 - Race alternatives such as `Wenn Dortmund` are resolved using matching Garmin activities.
 - Clearly inferred one-day shifts are referenced on the planned day; Garmin results stay on the actual activity day.
-- The test suite contains 139 unit tests.
+- The test suite contains 140 unit tests.
 - `fill` has been validated with local Excel files and real Garmin data.
 
 ## Installation
@@ -244,7 +244,7 @@ If the `quotes` list is empty or has no valid entries, no quote is displayed. To
 - Zwift and `virtual_ride` activities appear as `Rad indoor` (“Indoor cycling”) with duration, heart rate, and optional power—without distance.
 - Unknown Garmin activities are not discarded.
 - Activities on days without a planned session are entered and marked as unplanned.
-- Clearly inferred workouts moved by one day get a reference in the original plan day's result cell; the Garmin result remains on the actual activity day and uses the original workout plan for formatting (such as interval splits). A day with its own planned workout is not treated as a shift destination; ambiguous shifts are not marked.
+- Clearly inferred workouts moved by one day get a reference in the original plan day's result cell; the Garmin result remains on the actual activity day and uses the original workout plan for formatting (such as interval splits). An unrelated activity on the original day is retained alongside the shift reference. A day with its own planned workout is not treated as a shift destination; ambiguous shifts are not marked.
 - Intervals are reconstructed from matching Garmin laps; warm-ups and cool-downs remain identified as separate activities.
 - Hill sprints (`BAL`) and stair runs are shown as separate splits when lap data is available, without replacing the preceding easy run.
 - If warm-up, intervals, cool-down, and special efforts are recorded in one Garmin activity, the sections are separated using lap order.

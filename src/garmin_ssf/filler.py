@@ -367,6 +367,15 @@ def _shift_note_change(row: PlanRow, value: str) -> CellChange | None:
     )
 
 
+def _combined_notes(
+    note: str | None, shift_note: str | None
+) -> str | None:
+    note = note.strip() if note and note.strip() else None
+    if note and shift_note:
+        return f"{note}\n{shift_note}"
+    return note or shift_note
+
+
 def _laps_for(
     match: ActivityMatch, laps_by_id: dict[str, list[GarminLap]]
 ) -> list[GarminLap]:
@@ -407,7 +416,8 @@ def build_fill_plan(
     shift_notes = {
         row_number: _shift_note(target)
         for row_number, target in shifted_rows.items()
-        if not rows_by_number[row_number].result
+        if matches[row_number].activity is not None
+        or not rows_by_number[row_number].result
         or SHIFT_NOTE_RE.fullmatch(rows_by_number[row_number].result.strip())
     }
 
@@ -600,13 +610,14 @@ def build_fill_plan(
                 workout_types=shifted_source.workout_types,
                 planned_km=shifted_source.planned_km,
             )
+        result_notes = _combined_notes(note, shift_notes.get(row.row))
 
         proposed_result = format_result(
             result_row,
             match,
             laps=_laps_for(match, laps_by_id),
             laps_by_id=laps_by_id,
-            notes=note,
+            notes=result_notes,
         )
         bold_ranges = _result_bold_ranges(result_row, proposed_result)
         italic_ranges = _result_italic_ranges(proposed_result)
@@ -616,7 +627,7 @@ def build_fill_plan(
             row.content_kind,
             proposed_result,
             force=True,
-            italic_note=note,
+            italic_note=result_notes,
             bold_ranges=bold_ranges,
             italic_ranges=italic_ranges,
             format_only=(

@@ -240,6 +240,54 @@ class FillerTests(unittest.TestCase):
             any(change.row == 10 and change.column == "D" for change in fill.changes)
         )
 
+    def test_alternative_activity_on_plan_day_is_kept_with_shift_note(self):
+        days_since_saturday = (date.today().weekday() - 5) % 7
+        saturday = date.today() - timedelta(days=days_since_saturday)
+        friday = saturday - timedelta(days=1)
+        plan = TrainingPlan(
+            path=Path("plan.xlsx"),
+            sheet_name="Tabelle1",
+            rows=[
+                PlanRow(
+                    row=10,
+                    date=datetime.combine(friday, datetime.min.time()),
+                    weekday="Freitag",
+                    kind=RowKind.DAY,
+                    plan="10km DL",
+                    content_kind=ContentKind.EMPTY,
+                    workout_types=[WorkoutType.EASY_RUN],
+                    planned_km=[10],
+                ),
+                PlanRow(
+                    row=11,
+                    date=datetime.combine(saturday, datetime.min.time()),
+                    weekday="Samstag",
+                    kind=RowKind.DAY,
+                    content_kind=ContentKind.EMPTY,
+                    workout_types=[WorkoutType.UNKNOWN],
+                ),
+            ],
+            weeks=[WeekBlock("KW", None, 10, 11)],
+        )
+        bike = make_activity("Bonn Radfahren", activity_id="bike")
+        bike.activity_type = "road_biking"
+        bike.start_local = datetime.combine(friday, datetime.min.time()).replace(hour=8)
+        bike.distance_km = 25
+        run = make_activity("Bonn Laufen", activity_id="run")
+        run.start_local = datetime.combine(saturday, datetime.min.time()).replace(hour=8)
+        run.distance_km = 9.8
+
+        fill = build_fill_plan(plan, activities=[bike, run])
+
+        changes = {
+            (change.row, change.column): change for change in fill.changes
+        }
+        source_result = changes[(10, "D")]
+        self.assertIn("Rad", source_result.new)
+        self.assertIn("Einheit auf Samstag", source_result.new)
+        self.assertEqual(source_result.italic_note, source_result.new.splitlines()[-1])
+        self.assertIn("9,80 km", changes[(11, "D")].new)
+
     def test_future_branch_rows_are_left_completely_unchanged(self):
         future_date = date.today() + timedelta(days=2)
         row = PlanRow(
