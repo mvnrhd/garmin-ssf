@@ -322,6 +322,27 @@ def _format_row_as_inferred_race(
     )
 
 
+def _upsert_plan_change(
+    changes: list[CellChange], row: PlanRow, proposed_plan: str | None
+) -> None:
+    replacement = plan_change(row.row, row.plan, proposed_plan)
+    existing_index = next(
+        (
+            index
+            for index, change in enumerate(changes)
+            if change.row == row.row and change.column == "C"
+        ),
+        None,
+    )
+    if existing_index is None:
+        if replacement:
+            changes.append(replacement)
+    elif replacement:
+        changes[existing_index] = replacement
+    else:
+        changes.pop(existing_index)
+
+
 def _rebuild_empty_result(row: PlanRow, note: str | None) -> CellChange | None:
     note_text = note.strip() if note and note.strip() else None
     if row.result == note_text:
@@ -495,7 +516,10 @@ def build_fill_plan(
                     changes.append(empty_result)
                 continue
 
+            original_plan = result_row.plan
             result_row = _format_row_as_inferred_race(result_row, match)
+            if result_row.plan != original_plan:
+                _upsert_plan_change(changes, row, result_row.plan)
             proposed_result = format_result(
                 result_row,
                 match,
@@ -602,7 +626,10 @@ def build_fill_plan(
                 workout_types=[WorkoutType.RACE],
             )
         else:
+            original_plan = result_row.plan
             result_row = _format_row_as_inferred_race(result_row, match)
+            if result_row.plan != original_plan:
+                _upsert_plan_change(changes, row, result_row.plan)
         if shifted_source := shifted_sources_by_target.get(row.row):
             result_row = replace(
                 result_row,
