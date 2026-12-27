@@ -154,14 +154,16 @@ class FillerTests(unittest.TestCase):
             any(change.row == 10 and change.column == "D" for change in rerun.changes)
         )
 
-    def test_shift_note_is_not_added_when_actual_day_has_its_own_workout(self):
-        days_since_saturday = (date.today().weekday() - 5) % 7
-        saturday = date.today() - timedelta(days=days_since_saturday)
-        friday = saturday - timedelta(days=1)
+    def test_shift_note_is_not_added_when_adjacent_planned_workout_was_done(self):
+        days_since_wednesday = (date.today().weekday() - 2) % 7
+        if days_since_wednesday == 0:
+            days_since_wednesday = 7
+        wednesday = date.today() - timedelta(days=days_since_wednesday)
+        thursday = wednesday + timedelta(days=1)
         rows = [
             PlanRow(
                 row=10,
-                date=datetime.combine(friday, datetime.min.time()),
+                date=datetime.combine(thursday, datetime.min.time()),
                 kind=RowKind.DAY,
                 plan="10km DL",
                 content_kind=ContentKind.EMPTY,
@@ -170,17 +172,19 @@ class FillerTests(unittest.TestCase):
             ),
             PlanRow(
                 row=11,
-                date=datetime.combine(saturday, datetime.min.time()),
+                date=datetime.combine(wednesday, datetime.min.time()),
                 kind=RowKind.DAY,
-                plan="8km DL",
+                plan="3km einl.\nMin-Läufe: 6x5min 2:30min TP\n3km ausl.",
                 content_kind=ContentKind.EMPTY,
-                workout_types=[WorkoutType.EASY_RUN],
-                planned_km=[8],
+                workout_types=[WorkoutType.INTERVALS, WorkoutType.EASY_RUN],
+                planned_km=[3],
             ),
         ]
         activity = make_activity("Bonn Laufen")
-        activity.start_local = datetime.combine(saturday, datetime.min.time())
-        activity.distance_km = 9.8
+        activity.start_local = datetime.combine(
+            wednesday, datetime.min.time()
+        ).replace(hour=8)
+        activity.distance_km = 10
         plan = TrainingPlan(
             path=Path("plan.xlsx"),
             sheet_name="Tabelle1",
@@ -190,12 +194,13 @@ class FillerTests(unittest.TestCase):
 
         fill = build_fill_plan(plan, activities=[activity])
 
-        friday_changes = [
+        source_changes = [
             change for change in fill.changes if change.row == 10 and change.column == "D"
         ]
-        self.assertEqual(friday_changes, [])
+        self.assertEqual(source_changes, [])
+        self.assertEqual(fill.matches[11].activity.activity_id, activity.activity_id)
 
-    def test_shift_note_can_be_added_when_source_plan_fits_better(self):
+    def test_source_distance_fit_cannot_override_actual_day_plan(self):
         days_since_saturday = (date.today().weekday() - 5) % 7
         saturday = date.today() - timedelta(days=days_since_saturday)
         friday = saturday - timedelta(days=1)
@@ -231,15 +236,9 @@ class FillerTests(unittest.TestCase):
 
         fill = build_fill_plan(plan, activities=[activity])
 
-        friday_change = next(
-            change for change in fill.changes if change.row == 10 and change.column == "D"
+        self.assertFalse(
+            any(change.row == 10 and change.column == "D" for change in fill.changes)
         )
-        self.assertIn("Einheit auf Samstag", friday_change.new)
-        self.assertIn("9,80 km", next(
-            change.new
-            for change in fill.changes
-            if change.row == 11 and change.column == "D"
-        ))
 
     def test_future_branch_rows_are_left_completely_unchanged(self):
         future_date = date.today() + timedelta(days=2)

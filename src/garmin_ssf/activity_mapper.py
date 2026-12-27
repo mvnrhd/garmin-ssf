@@ -175,17 +175,6 @@ def _score(
     return score, reasons
 
 
-def _plan_fit_score(row: PlanRow, activity: GarminActivity) -> float:
-    family = activity_family(activity)
-    if not _compatible(row.workout_types, family):
-        return -25.0
-    score = 40.0
-    hint = _distance_hint(row, family)
-    if hint is not None and activity.distance_km is not None:
-        score += max(0.0, 25.0 - abs(hint - activity.distance_km) * 3)
-    return score
-
-
 def match_plan_rows(
     rows: list[PlanRow], activities: list[GarminActivity]
 ) -> dict[int, ActivityMatch]:
@@ -290,6 +279,9 @@ def find_shifted_workout_rows(
                 set(target.workout_types)
                 - {WorkoutType.UNKNOWN, WorkoutType.REST}
             )
+            if target_has_workout:
+                continue
+
             target_activities = [
                 target_match.activity,
                 *target_match.alternatives,
@@ -297,11 +289,6 @@ def find_shifted_workout_rows(
             for activity in target_activities:
                 family = activity_family(activity)
                 if not _compatible(source.workout_types, family):
-                    continue
-                source_fit = _plan_fit_score(source, activity)
-                if target_has_workout and (
-                    source_fit < _plan_fit_score(target, activity) + 10
-                ):
                     continue
 
                 hint = _distance_hint(source, family)
