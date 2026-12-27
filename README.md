@@ -89,7 +89,7 @@ Validation covers Excel parsing, plan detection, and Garmin results:
 - All column D cells are classified (`result`, `alternative`, `note`, `empty`).
 - Race alternatives such as `Wenn Dortmund` are resolved using matching Garmin activities.
 - Clearly inferred one-day shifts are referenced on the planned day; Garmin results stay on the actual activity day.
-- The test suite contains 140 unit tests.
+- The test suite contains 141 unit tests.
 - `fill` has been validated with local Excel files and real Garmin data.
 
 ## Installation

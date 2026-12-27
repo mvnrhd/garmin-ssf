@@ -288,6 +288,65 @@ class FillerTests(unittest.TestCase):
         self.assertEqual(source_result.italic_note, source_result.new.splitlines()[-1])
         self.assertIn("9,80 km", changes[(11, "D")].new)
 
+    def test_short_unplanned_run_is_not_inferred_as_shifted_long_run(self):
+        days_since_saturday = (date.today().weekday() - 5) % 7
+        saturday = date.today() - timedelta(days=days_since_saturday)
+        friday = saturday - timedelta(days=1)
+        plan = TrainingPlan(
+            path=Path("plan.xlsx"),
+            sheet_name="Tabelle1",
+            rows=[
+                PlanRow(
+                    row=10,
+                    date=datetime.combine(friday, datetime.min.time()),
+                    weekday="Freitag",
+                    kind=RowKind.DAY,
+                    content_kind=ContentKind.EMPTY,
+                    workout_types=[WorkoutType.UNKNOWN],
+                ),
+                PlanRow(
+                    row=11,
+                    date=datetime.combine(saturday, datetime.min.time()),
+                    weekday="Samstag",
+                    kind=RowKind.DAY,
+                    plan="8km DL (<150)\nBAL 8x200m\nGym.",
+                    content_kind=ContentKind.EMPTY,
+                    workout_types=[
+                        WorkoutType.EASY_RUN,
+                        WorkoutType.INTERVALS,
+                        WorkoutType.STRENGTH,
+                    ],
+                    planned_km=[8, 0.2],
+                ),
+            ],
+            weeks=[WeekBlock("KW", None, 10, 11)],
+        )
+        friday_run = make_activity("Bonn Laufen", activity_id="friday-run")
+        friday_run.start_local = datetime.combine(
+            friday, datetime.min.time()
+        ).replace(hour=8)
+        friday_run.distance_km = 3.83
+        saturday_bike = make_activity("Bonn Radfahren", activity_id="saturday-bike")
+        saturday_bike.activity_type = "road_biking"
+        saturday_bike.start_local = datetime.combine(
+            saturday, datetime.min.time()
+        ).replace(hour=8)
+        saturday_bike.distance_km = 55.76
+
+        fill = build_fill_plan(plan, activities=[friday_run, saturday_bike])
+
+        self.assertFalse(
+            any(
+                change.row == 11 and "verschoben" in (change.new or "")
+                for change in fill.changes
+            )
+        )
+        self.assertIn("3,83 km", next(
+            change.new
+            for change in fill.changes
+            if change.row == 10 and change.column == "D"
+        ))
+
     def test_future_branch_rows_are_left_completely_unchanged(self):
         future_date = date.today() + timedelta(days=2)
         row = PlanRow(

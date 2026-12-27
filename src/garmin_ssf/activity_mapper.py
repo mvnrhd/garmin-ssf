@@ -315,14 +315,9 @@ def find_shifted_workout_rows(
                 if (
                     hint is not None
                     and distance is not None
-                    and source.primary_workout
-                    in {
-                        WorkoutType.EASY_RUN,
-                        WorkoutType.DEVELOPMENT_RUN,
-                        WorkoutType.LONG_RUN,
-                        WorkoutType.RACE,
-                    }
-                    and abs(hint - distance) > max(4.0, hint * 0.4)
+                    and family == WorkoutType.EASY_RUN
+                    and bool(set(source.workout_types) & RUN_TYPES)
+                    and abs(hint - distance) > max(3.0, hint * 0.4)
                 ):
                     continue
                 candidates.append((source.row, target.row))
