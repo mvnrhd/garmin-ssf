@@ -175,15 +175,13 @@ def _score(
     return score, reasons
 
 
-def _plan_fit_score(row: PlanRow, activity: GarminActivity) -> float:
+def _activity_matches_primary_workout(
+    row: PlanRow, activity: GarminActivity
+) -> bool:
     family = activity_family(activity)
-    if not _compatible(row.workout_types, family):
-        return -25.0
-    score = 40.0
-    hint = _distance_hint(row, family)
-    if hint is not None and activity.distance_km is not None:
-        score += max(0.0, 25.0 - abs(hint - activity.distance_km) * 3)
-    return score
+    if row.primary_workout in RUN_TYPES:
+        return family == WorkoutType.EASY_RUN
+    return family == row.primary_workout
 
 
 def match_plan_rows(
@@ -263,7 +261,6 @@ def find_shifted_workout_rows(
         source_match = matches.get(source.row)
         if (
             source_match is None
-            or source_match.activity is not None
             or source.branch_group is not None
             or source.manual_note
             or not (source.plan or "").strip()
@@ -271,6 +268,17 @@ def find_shifted_workout_rows(
                 set(source.workout_types)
                 - {WorkoutType.UNKNOWN, WorkoutType.REST}
             )
+        ):
+            continue
+
+        source_activities = (
+            [source_match.activity, *source_match.alternatives]
+            if source_match.activity is not None
+            else []
+        )
+        if any(
+            _activity_matches_primary_workout(source, activity)
+            for activity in source_activities
         ):
             continue
 
@@ -290,6 +298,9 @@ def find_shifted_workout_rows(
                 set(target.workout_types)
                 - {WorkoutType.UNKNOWN, WorkoutType.REST}
             )
+            if target_has_workout:
+                continue
+
             target_activities = [
                 target_match.activity,
                 *target_match.alternatives,
@@ -298,25 +309,15 @@ def find_shifted_workout_rows(
                 family = activity_family(activity)
                 if not _compatible(source.workout_types, family):
                     continue
-                source_fit = _plan_fit_score(source, activity)
-                if target_has_workout and (
-                    source_fit < _plan_fit_score(target, activity) + 10
-                ):
-                    continue
 
                 hint = _distance_hint(source, family)
                 distance = activity.distance_km
                 if (
                     hint is not None
                     and distance is not None
-                    and source.primary_workout
-                    in {
-                        WorkoutType.EASY_RUN,
-                        WorkoutType.DEVELOPMENT_RUN,
-                        WorkoutType.LONG_RUN,
-                        WorkoutType.RACE,
-                    }
-                    and abs(hint - distance) > max(4.0, hint * 0.4)
+                    and family == WorkoutType.EASY_RUN
+                    and bool(set(source.workout_types) & RUN_TYPES)
+                    and abs(hint - distance) > max(3.0, hint * 0.4)
                 ):
                     continue
                 candidates.append((source.row, target.row))
