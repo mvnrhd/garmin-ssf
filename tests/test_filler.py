@@ -606,6 +606,12 @@ class FillerTests(unittest.TestCase):
             for change in fill.changes
             if change.row == row.row and change.column == "D"
         )
+        plan_change = next(
+            change
+            for change in fill.changes
+            if change.row == row.row and change.column == "C"
+        )
+        self.assertEqual(plan_change.new, "Halbmarathon Dortmund")
         self.assertTrue(
             result.startswith(
                 "Halbmarathon Dortmund · 21,27 km · 1:23:06 · 3:54/km · "
@@ -615,7 +621,6 @@ class FillerTests(unittest.TestCase):
         self.assertIn("1. 5,02 km · 18:54 · 3:46/km · HF 169", result)
         self.assertIn("4. 5,07 km · 20:40 · 4:04/km · HF 173", result)
         self.assertNotIn("2,96 km", result)
-        self.assertFalse(any(change.column == "C" for change in fill.changes))
 
         hm_result = next(
             change.new

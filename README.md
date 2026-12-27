@@ -248,6 +248,7 @@ If the `quotes` list is empty or has no valid entries, no quote is displayed. To
 - Intervals are reconstructed from matching Garmin laps; warm-ups and cool-downs remain identified as separate activities.
 - Hill sprints (`BAL`) and stair runs are shown as separate splits when lap data is available, without replacing the preceding easy run.
 - If warm-up, intervals, cool-down, and special efforts are recorded in one Garmin activity, the sections are separated using lap order.
+- Recognized competitions are named in column C and formatted as race results in column D; inferred half-marathons require a race-distance activity and a same-name warm-up.
 - Cycling activities do not show meaningless lap pace.
 - Orange placeholder fonts in result cells are normalized to black for selected rows.
 - Race results add distance, time, pace, and heart rate to the planned race name.
