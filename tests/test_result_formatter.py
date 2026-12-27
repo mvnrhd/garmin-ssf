@@ -528,6 +528,7 @@ class ResultFormatterTests(unittest.TestCase):
             plan=(
                 "3km eil.\n"
                 "4x80m Steig.\n"
+                "4x40m flieg.\n"
                 "4x30m BS 2min GP\n"
                 "12x400m 1:30min TP 77s"
             ),
