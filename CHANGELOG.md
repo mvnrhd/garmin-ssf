@@ -1,0 +1,12 @@
+# Changelog
+
+## [0.1.1](https://github.com/mvnrhd/garmin-ssf/compare/v0.1.0...v0.1.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **fill:** format shifted interval results ([#4](https://github.com/mvnrhd/garmin-ssf/issues/4)) ([857d7d8](https://github.com/mvnrhd/garmin-ssf/commit/857d7d8c11c8bb4f0e4dda4d088ed8ccbda626db8aadc88547eed6f735204881))
+* **fill:** prefer same-day planned workout ([#5](https://github.com/mvnrhd/garmin-ssf/issues/5)) ([6932060](https://github.com/mvnrhd/garmin-ssf/commit/6932060e8fba152868f94bf60038b320925efa3e6c2eacc2764c1a465ec6420d))
+* **fill:** write inferred races to plan ([#7](https://github.com/mvnrhd/garmin-ssf/issues/7)) ([fc5e05a](https://github.com/mvnrhd/garmin-ssf/commit/fc5e05ad64d27a6695b542d83ccda1aaee14742d5ae994246febb042e7f84b5c))
+* **intervals:** ignore flying strides ([#6](https://github.com/mvnrhd/garmin-ssf/issues/6)) ([ee0d12e](https://github.com/mvnrhd/garmin-ssf/commit/ee0d12e91f630830065960209dc19a75e2a683e277e1644ddc54a655988b58ca))
+* **release:** use beta tag as bootstrap ([843422e](https://github.com/mvnrhd/garmin-ssf/commit/843422e67e55ca1e9264b574914fef77eb74284edfad076f6fea2c8eeb6427b0))
