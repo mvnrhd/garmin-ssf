@@ -389,15 +389,33 @@ def _format_interval_session(
         and activity.distance_km is not None
     ]
 
-    def pick(hint: float | None) -> GarminActivity | None:
-        if hint is None or not others:
+    def pick(
+        hint: float | None, candidates: list[GarminActivity] | None = None
+    ) -> GarminActivity | None:
+        candidates = candidates or others
+        if hint is None or not candidates:
             return None
         activity = min(
-            others, key=lambda item: abs((item.distance_km or 0) - hint)
+            candidates, key=lambda item: abs((item.distance_km or 0) - hint)
         )
         return activity
 
-    easy_start = pick(_easy_hint(row.plan, "einl"))
+    has_timing = interval_activity.start_local is not None
+    before_interval = [
+        activity
+        for activity in others
+        if has_timing
+        and activity.start_local is not None
+        and activity.start_local < interval_activity.start_local
+    ]
+    after_interval = [
+        activity
+        for activity in others
+        if has_timing
+        and activity.start_local is not None
+        and activity.start_local > interval_activity.start_local
+    ]
+    easy_start = pick(_easy_hint(row.plan, "einl"), before_interval)
     if easy_start:
         lines.insert(0, f"EL: {format_km(easy_start.distance_km)} km")
         used.add(easy_start.activity_id)
@@ -410,7 +428,12 @@ def _format_interval_session(
         if prefix_distance > 0:
             lines.insert(0, f"EL: {format_km(prefix_distance / 1000)} km")
 
-    easy_end = pick(_easy_hint(row.plan, "ausl"))
+    after_interval = [
+        activity
+        for activity in after_interval
+        if activity.activity_id not in used
+    ]
+    easy_end = pick(_easy_hint(row.plan, "ausl"), after_interval)
     if easy_end:
         lines.append(f"AL: {format_km(easy_end.distance_km)} km")
         used.add(easy_end.activity_id)

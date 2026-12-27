@@ -175,6 +175,17 @@ def _score(
     return score, reasons
 
 
+def _plan_fit_score(row: PlanRow, activity: GarminActivity) -> float:
+    family = activity_family(activity)
+    if not _compatible(row.workout_types, family):
+        return -25.0
+    score = 40.0
+    hint = _distance_hint(row, family)
+    if hint is not None and activity.distance_km is not None:
+        score += max(0.0, 25.0 - abs(hint - activity.distance_km) * 3)
+    return score
+
+
 def match_plan_rows(
     rows: list[PlanRow], activities: list[GarminActivity]
 ) -> dict[int, ActivityMatch]:
@@ -238,3 +249,87 @@ def match_plan_rows(
             )
 
     return matches
+
+
+def find_shifted_workout_rows(
+    rows: list[PlanRow], matches: dict[int, ActivityMatch]
+) -> dict[int, PlanRow]:
+    """Find unambiguous planned workouts completed on an adjacent day."""
+    day_rows = [row for row in rows if row.kind == RowKind.DAY and row.date]
+    row_by_date = {row.date.date(): row for row in day_rows}
+    candidates: list[tuple[int, int]] = []
+
+    for source in day_rows:
+        source_match = matches.get(source.row)
+        if (
+            source_match is None
+            or source_match.activity is not None
+            or source.branch_group is not None
+            or source.manual_note
+            or not (source.plan or "").strip()
+            or not (
+                set(source.workout_types)
+                - {WorkoutType.UNKNOWN, WorkoutType.REST}
+            )
+        ):
+            continue
+
+        for day_offset in (-1, 1):
+            target_date = source.date.date() + timedelta(days=day_offset)
+            target = row_by_date.get(target_date)
+            if target is None or target.branch_group is not None:
+                continue
+            target_match = matches.get(target.row)
+            if (
+                target_match is None
+                or target_match.activity is None
+            ):
+                continue
+
+            target_has_workout = bool(
+                set(target.workout_types)
+                - {WorkoutType.UNKNOWN, WorkoutType.REST}
+            )
+            target_activities = [
+                target_match.activity,
+                *target_match.alternatives,
+            ]
+            for activity in target_activities:
+                family = activity_family(activity)
+                if not _compatible(source.workout_types, family):
+                    continue
+                source_fit = _plan_fit_score(source, activity)
+                if target_has_workout and (
+                    source_fit < _plan_fit_score(target, activity) + 10
+                ):
+                    continue
+
+                hint = _distance_hint(source, family)
+                distance = activity.distance_km
+                if (
+                    hint is not None
+                    and distance is not None
+                    and source.primary_workout
+                    in {
+                        WorkoutType.EASY_RUN,
+                        WorkoutType.DEVELOPMENT_RUN,
+                        WorkoutType.LONG_RUN,
+                        WorkoutType.RACE,
+                    }
+                    and abs(hint - distance) > max(4.0, hint * 0.4)
+                ):
+                    continue
+                candidates.append((source.row, target.row))
+                break
+
+    source_counts: dict[int, int] = {}
+    target_counts: dict[int, int] = {}
+    for source_row, target_row in candidates:
+        source_counts[source_row] = source_counts.get(source_row, 0) + 1
+        target_counts[target_row] = target_counts.get(target_row, 0) + 1
+
+    return {
+        source_row: next(row for row in day_rows if row.row == target_row)
+        for source_row, target_row in candidates
+        if source_counts[source_row] == 1 and target_counts[target_row] == 1
+    }

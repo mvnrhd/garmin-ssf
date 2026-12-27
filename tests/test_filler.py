@@ -66,6 +66,181 @@ def make_activity(name, activity_id="1"):
 
 
 class FillerTests(unittest.TestCase):
+    def test_shifted_workout_is_noted_on_plan_day_and_result_stays_on_actual_day(self):
+        days_since_saturday = (date.today().weekday() - 5) % 7
+        saturday = date.today() - timedelta(days=days_since_saturday)
+        friday = saturday - timedelta(days=1)
+        friday_row = PlanRow(
+            row=10,
+            date=datetime.combine(friday, datetime.min.time()),
+            weekday="Freitag",
+            kind=RowKind.DAY,
+            plan="3km einl.\n4x400m 1:30min TP\n3km ausl.",
+            content_kind=ContentKind.EMPTY,
+            workout_types=[WorkoutType.INTERVALS],
+            planned_km=[3, 0.4, 3],
+        )
+        saturday_row = PlanRow(
+            row=11,
+            date=datetime.combine(saturday, datetime.min.time()),
+            weekday="Samstag",
+            kind=RowKind.DAY,
+            content_kind=ContentKind.EMPTY,
+            workout_types=[WorkoutType.UNKNOWN],
+        )
+        activities = []
+        for activity_id, distance, hour in (
+            ("2.30", 2.30, 7),
+            ("9.66", 9.66, 8),
+            ("2.84", 2.84, 9),
+        ):
+            activity = make_activity("Bonn Laufen", activity_id=activity_id)
+            activity.start_local = datetime.combine(
+                saturday, datetime.min.time()
+            ).replace(hour=hour)
+            activity.distance_km = distance
+            activities.append(activity)
+        interval_laps = []
+        for index in range(4):
+            interval_laps.append(
+                GarminLap(index * 2 + 1, 400, 90, 150, 155, 4.44, 225)
+            )
+            if index < 3:
+                interval_laps.append(
+                    GarminLap(index * 2 + 2, 200, 90, 140, 148, 2.22, 450)
+                )
+        plan = TrainingPlan(
+            path=Path("plan.xlsx"),
+            sheet_name="Tabelle1",
+            rows=[friday_row, saturday_row],
+            weeks=[WeekBlock("KW", None, 10, 11)],
+        )
+
+        fill = build_fill_plan(
+            plan,
+            activities=activities,
+            laps_by_id={"9.66": interval_laps},
+        )
+
+        changes = {(change.row, change.column): change for change in fill.changes}
+        self.assertEqual(
+            changes[(10, "D")].new,
+            f"Einheit auf Samstag, {saturday:%d.%m.%Y} verschoben",
+        )
+        self.assertEqual(changes[(10, "D")].reason, "shifted")
+        self.assertEqual(
+            changes[(10, "D")].italic_ranges,
+            ((0, len(changes[(10, "D")].new)),),
+        )
+        self.assertIn("EL: 2,30 km", changes[(11, "D")].new)
+        self.assertIn("4x400 - Splits:", changes[(11, "D")].new)
+        self.assertIn("1. 0,40 km", changes[(11, "D")].new)
+        self.assertIn("AL: 2,84 km", changes[(11, "D")].new)
+        self.assertNotIn("Abweichend vom Plan", changes[(11, "D")].new)
+        self.assertEqual(fill.matches[10].activity, None)
+        self.assertIn(
+            fill.matches[11].activity.activity_id,
+            {activity.activity_id for activity in activities},
+        )
+
+        friday_row.result = changes[(10, "D")].new
+        friday_row.content_kind = ContentKind.UNKNOWN
+        rerun = build_fill_plan(
+            plan,
+            activities=activities,
+            laps_by_id={"9.66": interval_laps},
+        )
+        self.assertFalse(
+            any(change.row == 10 and change.column == "D" for change in rerun.changes)
+        )
+
+    def test_shift_note_is_not_added_when_actual_day_has_its_own_workout(self):
+        days_since_saturday = (date.today().weekday() - 5) % 7
+        saturday = date.today() - timedelta(days=days_since_saturday)
+        friday = saturday - timedelta(days=1)
+        rows = [
+            PlanRow(
+                row=10,
+                date=datetime.combine(friday, datetime.min.time()),
+                kind=RowKind.DAY,
+                plan="10km DL",
+                content_kind=ContentKind.EMPTY,
+                workout_types=[WorkoutType.EASY_RUN],
+                planned_km=[10],
+            ),
+            PlanRow(
+                row=11,
+                date=datetime.combine(saturday, datetime.min.time()),
+                kind=RowKind.DAY,
+                plan="8km DL",
+                content_kind=ContentKind.EMPTY,
+                workout_types=[WorkoutType.EASY_RUN],
+                planned_km=[8],
+            ),
+        ]
+        activity = make_activity("Bonn Laufen")
+        activity.start_local = datetime.combine(saturday, datetime.min.time())
+        activity.distance_km = 9.8
+        plan = TrainingPlan(
+            path=Path("plan.xlsx"),
+            sheet_name="Tabelle1",
+            rows=rows,
+            weeks=[WeekBlock("KW", None, 10, 11)],
+        )
+
+        fill = build_fill_plan(plan, activities=[activity])
+
+        friday_changes = [
+            change for change in fill.changes if change.row == 10 and change.column == "D"
+        ]
+        self.assertEqual(friday_changes, [])
+
+    def test_shift_note_can_be_added_when_source_plan_fits_better(self):
+        days_since_saturday = (date.today().weekday() - 5) % 7
+        saturday = date.today() - timedelta(days=days_since_saturday)
+        friday = saturday - timedelta(days=1)
+        rows = [
+            PlanRow(
+                row=10,
+                date=datetime.combine(friday, datetime.min.time()),
+                kind=RowKind.DAY,
+                plan="10km DL",
+                content_kind=ContentKind.EMPTY,
+                workout_types=[WorkoutType.EASY_RUN],
+                planned_km=[10],
+            ),
+            PlanRow(
+                row=11,
+                date=datetime.combine(saturday, datetime.min.time()),
+                kind=RowKind.DAY,
+                plan="5km DL",
+                content_kind=ContentKind.EMPTY,
+                workout_types=[WorkoutType.EASY_RUN],
+                planned_km=[5],
+            ),
+        ]
+        activity = make_activity("Bonn Laufen")
+        activity.start_local = datetime.combine(saturday, datetime.min.time())
+        activity.distance_km = 9.8
+        plan = TrainingPlan(
+            path=Path("plan.xlsx"),
+            sheet_name="Tabelle1",
+            rows=rows,
+            weeks=[WeekBlock("KW", None, 10, 11)],
+        )
+
+        fill = build_fill_plan(plan, activities=[activity])
+
+        friday_change = next(
+            change for change in fill.changes if change.row == 10 and change.column == "D"
+        )
+        self.assertIn("Einheit auf Samstag", friday_change.new)
+        self.assertIn("9,80 km", next(
+            change.new
+            for change in fill.changes
+            if change.row == 11 and change.column == "D"
+        ))
+
     def test_future_branch_rows_are_left_completely_unchanged(self):
         future_date = date.today() + timedelta(days=2)
         row = PlanRow(

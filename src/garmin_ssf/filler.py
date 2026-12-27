@@ -4,7 +4,11 @@ import re
 from dataclasses import dataclass, replace
 from datetime import date
 
-from .activity_mapper import HALF_MARATHON_RACE_REASON, match_plan_rows
+from .activity_mapper import (
+    HALF_MARATHON_RACE_REASON,
+    find_shifted_workout_rows,
+    match_plan_rows,
+)
 from .branch_resolution import (
     BranchDecision,
     RACE_SCENARIO,
@@ -39,6 +43,7 @@ PLAN_HINT_RE = re.compile(
     r"|\b\d+\s*[x×]\s*\d+(?:[.,]\d+)?\s*m\b",
     re.IGNORECASE,
 )
+SHIFT_NOTE_RE = re.compile(r"^Einheit auf .+ verschoben$")
 RESULT_SIGNATURE_RE = re.compile(
     r"(?:"
     r"\b\d+(?:[.,]\d+)?\s*km\s*[·–]\s*\d{1,2}:\d{2}/km"
@@ -331,6 +336,37 @@ def _rebuild_empty_result(row: PlanRow, note: str | None) -> CellChange | None:
     )
 
 
+def _shift_note(target: PlanRow) -> str:
+    target_day = target.weekday
+    if not target_day:
+        target_day = (
+            "Montag",
+            "Dienstag",
+            "Mittwoch",
+            "Donnerstag",
+            "Freitag",
+            "Samstag",
+            "Sonntag",
+        )[target.date.weekday()]
+    return f"Einheit auf {target_day}, {target.date:%d.%m.%Y} verschoben"
+
+
+def _shift_note_change(row: PlanRow, value: str) -> CellChange | None:
+    current = (row.result or "").strip()
+    if current == value:
+        return None
+    if current and not SHIFT_NOTE_RE.fullmatch(current):
+        return None
+    return CellChange(
+        row.row,
+        "D",
+        row.result,
+        value,
+        "shifted",
+        italic_ranges=((0, len(value)),),
+    )
+
+
 def _laps_for(
     match: ActivityMatch, laps_by_id: dict[str, list[GarminLap]]
 ) -> list[GarminLap]:
@@ -362,6 +398,18 @@ def build_fill_plan(
         )
 
     matches = match_plan_rows(plan.rows, activities)
+    shifted_rows = find_shifted_workout_rows(plan.rows, matches)
+    rows_by_number = {row.row: row for row in plan.rows}
+    shifted_sources_by_target = {
+        target.row: rows_by_number[source_row]
+        for source_row, target in shifted_rows.items()
+    }
+    shift_notes = {
+        row_number: _shift_note(target)
+        for row_number, target in shifted_rows.items()
+        if not rows_by_number[row_number].result
+        or SHIFT_NOTE_RE.fullmatch(rows_by_number[row_number].result.strip())
+    }
 
     changes: list[CellChange] = []
     decisions: list[BranchDecision] = []
@@ -428,7 +476,11 @@ def build_fill_plan(
 
             match = matches.get(row.row)
             if match is None or match.activity is None:
-                empty_result = _rebuild_empty_result(row, note)
+                empty_result = (
+                    _shift_note_change(row, shift_notes[row.row])
+                    if row.row in shift_notes and not note
+                    else _rebuild_empty_result(row, note)
+                )
                 if empty_result:
                     changes.append(empty_result)
                 continue
@@ -520,7 +572,11 @@ def build_fill_plan(
                 planned_km=extract_planned_km(transferred_plan),
             )
         if match is None or match.activity is None:
-            empty_result = _rebuild_empty_result(row, note)
+            empty_result = (
+                _shift_note_change(row, shift_notes[row.row])
+                if row.row in shift_notes and not note
+                else _rebuild_empty_result(row, note)
+            )
             if empty_result:
                 changes.append(empty_result)
             continue
@@ -537,6 +593,13 @@ def build_fill_plan(
             )
         else:
             result_row = _format_row_as_inferred_race(result_row, match)
+        if shifted_source := shifted_sources_by_target.get(row.row):
+            result_row = replace(
+                result_row,
+                plan=shifted_source.plan,
+                workout_types=shifted_source.workout_types,
+                planned_km=shifted_source.planned_km,
+            )
 
         proposed_result = format_result(
             result_row,
