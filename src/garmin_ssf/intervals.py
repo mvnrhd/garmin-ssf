@@ -19,6 +19,8 @@ METER_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*m\b", re.IGNORECASE)
 UNTRACKED_EFFORTS_RE = re.compile(
     r"(?:"
     r"\bSteig\.(?=\s|$)"
+    r"|\bflieg\.(?=\s|$)"
+    r"|\bfliegende(?:r|n)?\s+Läufe?\b"
     r"|\bSteigerungslauf\b|\bSteigerungsläufe\b|\bSteigerungen\b"
     r"|\bBS\b|\bBeschleunigungslauf\b|\bBeschleunigungsläufe\b|\bSprints?\b"
     r"|\bBAL\b|\bBerganläuf(?:e|en)?\b"
