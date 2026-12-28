@@ -82,6 +82,41 @@ Validation covers Excel parsing, plan detection, and Garmin results:
 
 ## Installation
 
+### Install from PyPI with pipx
+
+For a persistent command-line installation, install [pipx](https://pipx.pypa.io/latest/how-to/install-pipx.html) and run:
+
+```shell
+pipx install garmin-ssf
+```
+
+Update it later with:
+
+```shell
+pipx upgrade garmin-ssf
+```
+
+### Install with pip in a virtual environment
+
+If you prefer pip, install the package in an isolated virtual environment rather than into the system Python:
+
+**Windows (PowerShell):**
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install garmin-ssf
+```
+
+**macOS or Linux:**
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install garmin-ssf
+```
+
+Update it later with `python -m pip install --upgrade garmin-ssf` using the
+same virtual environment.
+
 ### Alternative: download the repository
 
 To work from the source code instead of using the latest PyPI release, clone the repository and install it locally. Run these commands in a terminal:
