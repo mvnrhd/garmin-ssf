@@ -1,10 +1,12 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "garmin-ssf"
 version = "0.1.2"
+license = "MIT"
+license-files = ["LICENSE"]
 description = "Fill SSF training plans with Garmin Connect results"
 requires-python = ">=3.12"
 dependencies = [
