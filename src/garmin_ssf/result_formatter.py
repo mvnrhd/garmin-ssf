@@ -117,6 +117,8 @@ def _format_activity(
             parts.append("Rad indoor")
         else:
             parts.append(f"Rad {distance} km" if activity.distance_km is not None else "Rad")
+        if activity.elevation_gain is not None and activity.elevation_gain > 0:
+            parts.append(f"{int(round(activity.elevation_gain))} HM")
         if duration != "-":
             parts.append(duration)
         power = _average_power_w(activity, laps or [])
