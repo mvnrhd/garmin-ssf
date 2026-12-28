@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/mvnrhd/garmin-ssf/compare/v0.1.1...v0.1.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **excel:** preserve rich-text line breaks ([#12](https://github.com/mvnrhd/garmin-ssf/issues/12)) ([cc20963](https://github.com/mvnrhd/garmin-ssf/commit/cc2096369c9a0710451785fee27f1732d372f709245f0a4bb5e422b9bfbb14d9))
+
 ## [0.1.1](https://github.com/mvnrhd/garmin-ssf/compare/v0.1.0...v0.1.1) (2026-12-27)
 
 
