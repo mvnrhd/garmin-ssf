@@ -96,6 +96,19 @@ Validation covers Excel parsing, plan detection, and Garmin results:
 
 Setup instructions for Windows, macOS, and Linux are in the [quick start](#quick-start-fill-a-training-plan). The detailed examples below use Windows commands. On macOS/Linux, replace `.\garmin-ssf.cmd` with `.venv/bin/python -m garmin_ssf` and adjust file paths for your system.
 
+### Run the latest PyPI version with uv
+
+After the package has been published to PyPI, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run the CLI without setting up a project environment:
+
+```shell
+uvx garmin-ssf@latest --help
+uvx garmin-ssf@latest fill "path/to/training-plan.xlsx" --week 27 --dry-run
+```
+
+`@latest` asks uv to refresh its cached tool environment and use the latest
+published version. This is the latest stable PyPI release, not unpublished
+changes on GitHub.
+
 ## Excel preview
 
 ```powershell
