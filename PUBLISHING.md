@@ -13,8 +13,6 @@ Actions OIDC); no PyPI API token is stored in GitHub.
    - Repository: `garmin-ssf`
    - Workflow: `release-please.yml`
    - Environment: `pypi`
-3. After this change is merged, run **Actions → Release Please → Run workflow**
-   on `main` and enter `v0.1.2` as the tag to publish the current release.
 
 Future Release Please releases are built from their release tag and published
 automatically by the same workflow.
