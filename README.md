@@ -89,7 +89,7 @@ Validation covers Excel parsing, plan detection, and Garmin results:
 - All column D cells are classified (`result`, `alternative`, `note`, `empty`).
 - Race alternatives such as `Wenn Dortmund` are resolved using matching Garmin activities.
 - Clearly inferred one-day shifts are referenced on the planned day; Garmin results stay on the actual activity day.
-- The test suite contains 141 unit tests.
+- The test suite contains 142 unit tests.
 - `fill` has been validated with local Excel files and real Garmin data.
 
 ## Installation
@@ -241,6 +241,7 @@ If the `quotes` list is empty or has no valid entries, no quote is displayed. To
 ### Matching behavior
 
 - `road_biking` is reliably identified as cycling (not as a run with pace).
+- Cycling results include total ascent in meters (`HM`) when Garmin provides a positive value.
 - Zwift and `virtual_ride` activities appear as `Rad indoor` (“Indoor cycling”) with duration, heart rate, and optional power—without distance.
 - Unknown Garmin activities are not discarded.
 - Activities on days without a planned session are entered and marked as unplanned.

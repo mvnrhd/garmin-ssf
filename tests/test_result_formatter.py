@@ -226,11 +226,13 @@ class ResultFormatterTests(unittest.TestCase):
     def test_bike_result(self):
         row = PlanRow(row=4, workout_types=[WorkoutType.BIKE])
         activity = make_activity(distance_km=42.5, activity_type="cycling")
+        activity.elevation_gain = 372.4
         activity.raw["averagePower"] = 187.4
 
         result = format_result(row, make_match(activity))
 
         self.assertTrue(result.startswith("Rad 42,50 km"))
+        self.assertIn("372 HM", result)
         self.assertIn("Ø 187 W", result)
         self.assertIn("HF 139", result)
 
@@ -246,6 +248,7 @@ class ResultFormatterTests(unittest.TestCase):
             pace=103,
             activity_type="virtual_ride",
         )
+        activity.elevation_gain = None
         activity.name = "Zwift - London Calling in London"
         activity.duration_seconds = 3236
         activity.raw["avgPower"] = 181
