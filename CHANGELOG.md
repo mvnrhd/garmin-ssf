@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/mvnrhd/garmin-ssf/compare/v0.1.2...v0.2.0) (2026-12-28)
+
+
+### Features
+
+* **formatter:** show bike elevation gain ([#14](https://github.com/mvnrhd/garmin-ssf/issues/14)) ([d988012](https://github.com/mvnrhd/garmin-ssf/commit/d98801280c96b53061a83eab6e8e3bc737378dc0a548b8158ddf35efe398fc30))
+
 ## [0.1.2](https://github.com/mvnrhd/garmin-ssf/compare/v0.1.1...v0.1.2) (2026-12-28)
 
 
