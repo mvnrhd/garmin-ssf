@@ -216,9 +216,53 @@ class ExcelWriterTests(unittest.TestCase):
                 for part in cell.value
                 if isinstance(part, TextBlock) and part.font.i
             )
-            self.assertEqual(bold_text, "5,13 km · 17:44")
+            self.assertEqual(bold_text.rstrip("\r\n"), "5,13 km · 17:44")
             self.assertEqual(italic_text, "war gut")
             self.assertTrue(all(part.font.rFont == "Arial" for part in cell.value if isinstance(part, TextBlock)))
+
+    def test_line_breaks_are_attached_to_rich_text_runs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "plan.xlsx"
+            workbook = Workbook()
+            workbook.active.title = "Tabelle1"
+            workbook.save(path)
+
+            first = "1. 0,16 km · 30'' · 3:12/km · HF 97"
+            second = "2. 0,16 km · 33'' · 3:33/km · HF 120"
+            text = f"BAL 10x200 - Splits:\n{first}\n{second}"
+            first_start = text.index(first)
+            second_start = text.index(second)
+            write_changes(
+                path,
+                "Tabelle1",
+                [
+                    CellChange(
+                        5,
+                        "D",
+                        None,
+                        text,
+                        "empty",
+                        bold_ranges=(
+                            (first_start, first_start + len(first)),
+                            (second_start, second_start + len(second)),
+                        ),
+                    )
+                ],
+            )
+
+            cell = load_workbook(path, rich_text=True)["Tabelle1"]["D5"]
+            self.assertEqual(str(cell.value), text)
+            self.assertFalse(
+                any(isinstance(part, str) and part == "\n" for part in cell.value)
+            )
+            self.assertIn(
+                f"{first}\n",
+                [part.text for part in cell.value if isinstance(part, TextBlock)],
+            )
+            self.assertIn(
+                second,
+                [part.text for part in cell.value if isinstance(part, TextBlock)],
+            )
 
     def test_existing_italic_note_font_is_normalized_to_cell_font(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -179,6 +179,16 @@ def _rich_text_with_styles(
     parts = []
     for start, end in zip(ordered, ordered[1:]):
         text = value[start:end]
+        if text in {"\n", "\r", "\r\n"}:
+            # Excel may drop line breaks serialized as standalone rich-text runs.
+            if parts and isinstance(parts[-1], TextBlock):
+                previous = parts[-1]
+                parts[-1] = TextBlock(previous.font, f"{previous.text}{text}")
+            elif parts:
+                parts[-1] += text
+            else:
+                parts.append(text)
+            continue
         in_note = bool(
             note_range and note_range[0] <= start and end <= note_range[1]
         )
