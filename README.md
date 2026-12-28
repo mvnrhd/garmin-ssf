@@ -1,5 +1,7 @@
 # garmin-ssf
 
+[![PyPI version](https://img.shields.io/pypi/v/garmin-ssf)](https://pypi.org/project/garmin-ssf/)
+
 Tool for filling SSF training plans with results from Garmin Connect.
 
 ## Quick start: Fill a training plan
