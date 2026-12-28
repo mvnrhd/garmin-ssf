@@ -84,7 +84,7 @@ Validation covers Excel parsing, plan detection, and Garmin results:
 
 ### Install from PyPI with pipx
 
-For a persistent command-line installation, install [pipx](https://pipx.pypa.io/stable/installation/) and run:
+For a persistent command-line installation, install [pipx](https://pipx.pypa.io/latest/how-to/install-pipx.html) and run:
 
 ```shell
 pipx install garmin-ssf
