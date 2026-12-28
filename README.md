@@ -4,11 +4,15 @@ Tool for filling SSF training plans with results from Garmin Connect.
 
 ## Quick start: Fill a training plan
 
-You need a computer running Windows, macOS, or Linux, [uv](https://docs.astral.sh/uv/getting-started/installation/), a Garmin Connect account, and your training plan as an Excel file (`.xlsx`). After the package is published to PyPI, `uvx` runs it in an isolated environment; you do not need to download this repository or install the tool first.
+You need a computer running Windows, macOS, or Linux, a Garmin Connect account, and your training plan as an Excel file (`.xlsx`). After the package is published to PyPI, `uvx` runs it in an isolated environment; you do not need to download this repository.
 
-### 1. Review the proposed changes
+### 1. Install uv
 
-Replace the example path with your Excel file and `27` with the calendar week you want to process. Run a dry run first:
+Follow the [uv installation instructions](https://docs.astral.sh/uv/getting-started/installation/) for your operating system.
+
+### 2. Fill the plan
+
+Replace the example path with your Excel file and `27` with the calendar week you want to process. First preview the proposed changes:
 
 **Windows (PowerShell):**
 
@@ -24,7 +28,7 @@ uvx garmin-ssf@latest fill "$HOME/Documents/Training-plan.xlsx" --week 27 --dry-
 
 `--dry-run` shows the proposed changes without modifying the Excel file. If Garmin data needs to be downloaded, the program asks for your Garmin credentials and, if required, an MFA code. It may also ask about training-plan notes. You do not need a separate `login` command for this workflow.
 
-### 2. Fill the plan
+If the preview looks correct, run the same command without `--dry-run`:
 
 **Windows (PowerShell):**
 
