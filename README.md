@@ -4,70 +4,56 @@ Tool for filling SSF training plans with results from Garmin Connect.
 
 ## Quick start: Fill a training plan
 
-You need a computer running Windows, macOS, or Linux, Python 3.12 or newer, a Garmin Connect account, and your training plan as an Excel file (`.xlsx`). If Python is not installed yet, download it from [python.org](https://www.python.org/downloads/). On Windows, make sure to select **Add Python to PATH** during installation.
+You need a computer running Windows, macOS, or Linux, a Garmin Connect account, and your training plan as an Excel file (`.xlsx`). After the package is published to PyPI, `uvx` runs it in an isolated environment; you do not need to download this repository.
 
-### 1. Set up the project once
+### 1. Install uv
 
-Open a terminal in the project directory. Run the commands for your operating system. This creates a dedicated Python environment for this project:
+Follow the [uv installation instructions](https://docs.astral.sh/uv/getting-started/installation/) for your operating system.
+
+### 2. Fill the plan
+
+Replace the example path with your Excel file and `27` with the calendar week you want to process. First preview the proposed changes:
 
 **Windows (PowerShell):**
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e .
+uvx garmin-ssf@latest fill "C:\Users\Name\Documents\Training-plan.xlsx" --week 27 --dry-run
 ```
 
 **macOS or Linux:**
 
 ```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -e .
+uvx garmin-ssf@latest fill "$HOME/Documents/Training-plan.xlsx" --week 27 --dry-run
 ```
 
-### 2. Review first, then fill
+`--dry-run` shows the proposed changes without modifying the Excel file. If Garmin data needs to be downloaded, the program asks for your Garmin credentials and, if required, an MFA code. It may also ask about training-plan notes. You do not need a separate `login` command for this workflow.
 
-Replace the example path with the location of your Excel file and `27` with the calendar week you want to process. Use the command for your operating system:
+If the preview looks correct, run the same command without `--dry-run`:
 
 **Windows (PowerShell):**
 
 ```powershell
-.\garmin-ssf.cmd fill "C:\Users\Name\Documents\Training-plan.xlsx" --week 27 --dry-run
+uvx garmin-ssf@latest fill "C:\Users\Name\Documents\Training-plan.xlsx" --week 27
 ```
 
 **macOS or Linux:**
 
 ```bash
-.venv/bin/python -m garmin_ssf fill "$HOME/Documents/Training-plan.xlsx" --week 27 --dry-run
+uvx garmin-ssf@latest fill "$HOME/Documents/Training-plan.xlsx" --week 27
 ```
 
-`--dry-run` shows the proposed changes without modifying the Excel file. If Garmin data needs to be downloaded, the program will ask for your Garmin credentials and, if required, an MFA code. Answer any prompts about training-plan notes as well. You do not need to run a separate `login` command for this workflow.
-
-Review the proposed changes. If they look correct, run the same command without `--dry-run`:
+The selected week is updated in the Excel file. The program automatically creates a backup before writing. To keep the source file unchanged, specify an output path instead:
 
 **Windows (PowerShell):**
 
 ```powershell
-.\garmin-ssf.cmd fill "C:\Users\Name\Documents\Training-plan.xlsx" --week 27
+uvx garmin-ssf@latest fill "C:\Users\Name\Documents\Training-plan.xlsx" --week 27 --output "C:\Users\Name\Documents\Training-plan-filled.xlsx"
 ```
 
 **macOS or Linux:**
 
 ```bash
-.venv/bin/python -m garmin_ssf fill "$HOME/Documents/Training-plan.xlsx" --week 27
-```
-
-The selected week will be updated in the Excel file. The program automatically creates a backup before writing. To keep the source file unchanged, specify an output path instead:
-
-**Windows (PowerShell):**
-
-```powershell
-.\garmin-ssf.cmd fill "C:\Users\Name\Documents\Training-plan.xlsx" --week 27 --output "C:\Users\Name\Documents\Training-plan-filled.xlsx"
-```
-
-**macOS or Linux:**
-
-```bash
-.venv/bin/python -m garmin_ssf fill "$HOME/Documents/Training-plan.xlsx" --week 27 --output "$HOME/Documents/Training-plan-filled.xlsx"
+uvx garmin-ssf@latest fill "$HOME/Documents/Training-plan.xlsx" --week 27 --output "$HOME/Documents/Training-plan-filled.xlsx"
 ```
 
 ## Status
@@ -94,7 +80,29 @@ Validation covers Excel parsing, plan detection, and Garmin results:
 
 ## Installation
 
-Setup instructions for Windows, macOS, and Linux are in the [quick start](#quick-start-fill-a-training-plan). The detailed examples below use Windows commands. On macOS/Linux, replace `.\garmin-ssf.cmd` with `.venv/bin/python -m garmin_ssf` and adjust file paths for your system.
+### Alternative: download the repository
+
+To work from the source code instead of using the latest PyPI release, clone the repository and install it locally. Run these commands in a terminal:
+
+**Windows (PowerShell):**
+
+```powershell
+git clone https://github.com/mvnrhd/garmin-ssf.git
+cd garmin-ssf
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+```
+
+**macOS or Linux:**
+
+```bash
+git clone https://github.com/mvnrhd/garmin-ssf.git
+cd garmin-ssf
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
+```
+
+This local setup is useful for development or when you want to run a checked-out version. The quick start above uses the latest stable PyPI release.
 
 ## Excel preview
 
