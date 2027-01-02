@@ -66,6 +66,106 @@ def make_activity(name, activity_id="1"):
 
 
 class FillerTests(unittest.TestCase):
+    def _semi_training_plan(self):
+        semi_day = PlanRow(
+            row=10,
+            date=datetime(2026, 10, 19),
+            weekday="Montag",
+            week_number=43,
+            kind=RowKind.DAY,
+            plan="10km DL",
+            result="Semi?",
+            content_kind=ContentKind.NOTE,
+            workout_types=[WorkoutType.EASY_RUN],
+            planned_km=[10],
+        )
+        race_day = PlanRow(
+            row=16,
+            date=datetime(2026, 10, 25),
+            weekday="Sonntag",
+            week_number=43,
+            kind=RowKind.DAY,
+            plan="10km DL",
+            result="Wettkampf Dortmund 10km",
+            content_kind=ContentKind.RESULT,
+            workout_types=[WorkoutType.EASY_RUN],
+            planned_km=[10],
+        )
+        return TrainingPlan(
+            path=Path("plan.xlsx"),
+            sheet_name="Tabelle1",
+            rows=[semi_day, race_day],
+            weeks=[WeekBlock("43. KW.", 43, 10, 16)],
+        )
+
+    def _semi_week_race(self):
+        race = make_activity("Dortmund Laufen", activity_id="race")
+        race.start_local = datetime(2026, 10, 25, 10)
+        race.distance_km = 10
+        race.duration_seconds = 2400
+        race.avg_pace_sec_per_km = 240
+        return race
+
+    def test_semi_note_is_preserved_when_no_activity_was_recorded(self):
+        plan = self._semi_training_plan()
+        fill = build_fill_plan(plan, activities=[self._semi_week_race()])
+
+        self.assertFalse(
+            any(
+                change.row == 10 and change.column == "D"
+                for change in fill.changes
+            )
+        )
+
+    def test_semi_week_accepts_bike_and_swim_during_race_week(self):
+        for activity_type, name, distance in (
+            ("road_biking", "Bonn Radfahren", 30),
+            ("lap_swimming", "Pool Swimming", 1.5),
+            ("rowing", "Rudern", 5),
+        ):
+            with self.subTest(activity_type=activity_type):
+                plan = self._semi_training_plan()
+                semi_activity = make_activity(name, activity_id="semi")
+                semi_activity.activity_type = activity_type
+                semi_activity.start_local = datetime(2026, 10, 19, 8)
+                semi_activity.distance_km = distance
+                semi_activity.duration_seconds = 3600
+
+                fill = build_fill_plan(
+                    plan,
+                    activities=[semi_activity, self._semi_week_race()],
+                )
+
+                semi_result = next(
+                    change.new
+                    for change in fill.changes
+                    if change.row == 10 and change.column == "D"
+                )
+                self.assertNotIn(DEVIATION_MARKER, semi_result)
+                self.assertIn(
+                    "Rad 30,00 km"
+                    if activity_type == "road_biking"
+                    else name,
+                    semi_result,
+                )
+
+    def test_semi_activity_without_a_race_is_accepted(self):
+        plan = self._semi_training_plan()
+        bike = make_activity("Bonn Radfahren", activity_id="semi")
+        bike.activity_type = "road_biking"
+        bike.start_local = datetime(2026, 10, 19, 8)
+        bike.distance_km = 30
+
+        fill = build_fill_plan(plan, activities=[bike])
+
+        semi_result = next(
+            change.new
+            for change in fill.changes
+            if change.row == 10 and change.column == "D"
+        )
+        self.assertNotIn(DEVIATION_MARKER, semi_result)
+        self.assertIn("Rad 30,00 km", semi_result)
+
     def test_shifted_workout_is_noted_on_plan_day_and_result_stays_on_actual_day(self):
         days_since_saturday = (date.today().weekday() - 5) % 7
         saturday = date.today() - timedelta(days=days_since_saturday)

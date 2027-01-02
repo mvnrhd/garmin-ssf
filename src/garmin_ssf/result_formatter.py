@@ -2,7 +2,12 @@ from __future__ import annotations
 
 import re
 
-from .activity_mapper import RUN_TYPES, activity_family, is_indoor_bike
+from .activity_mapper import (
+    RUN_TYPES,
+    activity_family,
+    is_indoor_bike,
+    is_optional_semi_activity,
+)
 from .garmin_client import format_duration, format_km
 from .intervals import (
     BALLANLAUF_RE,
@@ -600,7 +605,18 @@ def _has_deviation(
     row: PlanRow,
     activities: list[GarminActivity],
     laps_by_id: dict[str, list[GarminLap]],
+    *,
+    allow_optional_cross_training: bool = False,
 ) -> bool:
+    if allow_optional_cross_training:
+        activities = [
+            activity
+            for activity in activities
+            if not is_optional_semi_activity(activity)
+        ]
+        if not activities:
+            return False
+
     planned = set(row.workout_types) - {WorkoutType.UNKNOWN}
     if not planned:
         return True
@@ -671,6 +687,7 @@ def format_result(
     laps_by_id: dict[str, list[GarminLap]] | None = None,
     notes: str | None = None,
     resolve_branch: bool = False,
+    allow_optional_cross_training: bool = False,
 ) -> str:
     if row.branch_hint and not resolve_branch:
         return "[Wettkampf-Entscheidung noetig]"
@@ -699,7 +716,12 @@ def format_result(
         )
     deviation = (
         DEVIATION_MARKER
-        if _has_deviation(row, activities, lap_map)
+        if _has_deviation(
+            row,
+            activities,
+            lap_map,
+            allow_optional_cross_training=allow_optional_cross_training,
+        )
         else None
     )
 
