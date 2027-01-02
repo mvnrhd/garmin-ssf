@@ -43,6 +43,12 @@ class WorkoutClassifierTests(unittest.TestCase):
         hints = extract_planned_km("3+12+3km DL\n10x500m 1:30min TP")
         self.assertEqual(hints, [3.0, 12.0, 3.0, 5.0])
 
+    def test_planned_km_hints_support_nested_and_variable_repetitions(self):
+        hints = extract_planned_km(
+            "2x5x80m\n2x4-5x300m\n6-8x400m"
+        )
+        self.assertEqual(hints, [0.8, 2.7, 2.8])
+
 
 if __name__ == "__main__":
     unittest.main()

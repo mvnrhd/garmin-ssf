@@ -68,7 +68,12 @@ CHAIN_KM_RE = re.compile(
     r"(?<!\d)(\d+(?:[.,]\d+)?(?:\s*\+\s*\d+(?:[.,]\d+)?)*)\s*km\b",
     re.IGNORECASE,
 )
-INTERVAL_M_RE = re.compile(r"(?<!\d)(\d+)\s*[x×]\s*(\d+)\s*m\b", re.IGNORECASE)
+INTERVAL_M_RE = re.compile(
+    r"(?:(?P<sets>\d+)\s*[x×]\s*)?"
+    r"(?P<count>\d+)(?:\s*[-–]\s*(?P<count_max>\d+))?\s*[x×]\s*"
+    r"(?P<meters>\d+(?:[.,]\d+)?)\s*m\b",
+    re.IGNORECASE,
+)
 
 
 def classify_workout(text: str | None) -> list[WorkoutType]:
@@ -98,8 +103,11 @@ def extract_planned_km(text: str | None) -> list[float]:
             hints.append(round(float(part.replace(",", ".")), 2))
 
     for match in INTERVAL_M_RE.finditer(value):
-        count = int(match.group(1))
-        meters = int(match.group(2))
-        hints.append(round(count * meters / 1000, 2))
+        sets = int(match.group("sets") or 1)
+        minimum = int(match.group("count"))
+        maximum = int(match.group("count_max") or minimum)
+        repetitions = sets * (minimum + maximum) / 2
+        meters = float(match.group("meters").replace(",", "."))
+        hints.append(round(repetitions * meters / 1000, 2))
 
     return hints
