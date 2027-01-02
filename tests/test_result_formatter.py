@@ -649,6 +649,40 @@ class ResultFormatterTests(unittest.TestCase):
         self.assertIn("2. 1,99 km · 7:34 · 3:49/km · HF 173", result)
         self.assertIn("3. 1,95 km · 7:29 · 3:50/km · HF 180", result)
 
+    def test_nested_interval_repetitions_match_every_lap(self):
+        row = PlanRow(
+            row=5,
+            workout_types=[WorkoutType.INTERVALS],
+            plan="2x5x80m 2min GP / 4min SP",
+        )
+        activity = make_activity(distance_km=0.8)
+        laps = [
+            GarminLap(index + 1, 80, 12, 145, 150, 6.67, 150)
+            for index in range(10)
+        ]
+
+        result = format_result(row, make_match(activity), laps=laps)
+
+        self.assertIn("2x5x80 - Splits:\n", result)
+        self.assertIn("10. 0,08 km", result)
+
+    def test_variable_repetition_range_matches_actual_lap_count(self):
+        row = PlanRow(
+            row=5,
+            workout_types=[WorkoutType.INTERVALS],
+            plan="2x4-5x300m 1:30min TP",
+        )
+        activity = make_activity(distance_km=2.7)
+        laps = [
+            GarminLap(index + 1, 300, 70, 150, 160, 4.29, 233)
+            for index in range(9)
+        ]
+
+        result = format_result(row, make_match(activity), laps=laps)
+
+        self.assertIn("2x4-5x300 - Splits:\n", result)
+        self.assertIn("9. 0,30 km", result)
+
     def test_strides_do_not_emit_lap_results_as_separate_activity(self):
         row = PlanRow(
             row=4,

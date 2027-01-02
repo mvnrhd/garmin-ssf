@@ -5,7 +5,8 @@ import re
 from .models import GarminLap
 
 INTERVAL_BLOCK_RE = re.compile(
-    r"(?P<count>\d+)\s*[x×]\s*"
+    r"(?:(?P<sets>\d+)\s*[x×]\s*)?"
+    r"(?P<count>\d+)(?:\s*[-–]\s*(?P<count_max>\d+))?\s*[x×]\s*"
     r"(?:\(\s*(?P<sequence>[^)]*?\d+(?:[.,]\d+)?\s*m[^)]*)\)"
     r"|(?P<single>\d+(?:[.,]\d+)?\s*m\b))",
     re.IGNORECASE,
@@ -39,6 +40,12 @@ MAX_INTERVAL_PACE = 260
 MAX_SPECIAL_EFFORT_PACE = 420
 
 
+def _interval_repetitions(match: re.Match[str]) -> int:
+    sets = int(match.group("sets") or 1)
+    repetitions = int(match.group("count_max") or match.group("count"))
+    return sets * repetitions
+
+
 def parse_interval_specs(plan: str | None) -> list[tuple[int, list[float]]]:
     if not plan:
         return []
@@ -54,7 +61,9 @@ def parse_interval_specs(plan: str | None) -> list[tuple[int, list[float]]]:
                 for value in METER_RE.findall(sequence)
             ]
             if meters:
-                entries.append((match.start(), int(match.group("count")), meters))
+                entries.append(
+                    (match.start(), _interval_repetitions(match), meters)
+                )
                 covered_spans.append(match.span())
 
         # Plans can mix a single effort with repeated blocks, e.g.
@@ -112,7 +121,7 @@ def parse_special_effort_specs(
                 float(value.replace(",", ".")) for value in METER_RE.findall(sequence)
             ]
             if distances:
-                specs.append((int(match.group("count")), distances))
+                specs.append((_interval_repetitions(match), distances))
     return specs
 
 

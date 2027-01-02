@@ -282,6 +282,56 @@ def _distance_specs_label(specs: list[tuple[int, list[float]]]) -> str | None:
     return " + ".join(labels) if labels else None
 
 
+def _interval_plan_label(plan: str | None) -> str | None:
+    if not plan:
+        return None
+
+    entries: list[tuple[int, str]] = []
+    for line in plan.splitlines():
+        if UNTRACKED_EFFORTS_RE.search(line):
+            continue
+        covered_spans: list[tuple[int, int]] = []
+        for match in INTERVAL_BLOCK_RE.finditer(line):
+            sequence = match.group("sequence") or match.group("single") or ""
+            distances = [
+                float(value.replace(",", "."))
+                for value in METER_RE.findall(sequence)
+            ]
+            if not distances:
+                continue
+
+            sets = match.group("sets")
+            count = match.group("count")
+            count_max = match.group("count_max")
+            repeat_label = (
+                f"{sets}x" if sets else ""
+            ) + str(count)
+            if count_max:
+                repeat_label += f"-{count_max}"
+            distance_label = "/".join(
+                f"{distance:g}".replace(".", ",") for distance in distances
+            )
+            if len(distances) > 1:
+                label = f"{repeat_label}x({distance_label})"
+            elif repeat_label == "1" and not sets and not count_max:
+                label = distance_label
+            else:
+                label = f"{repeat_label}x{distance_label}"
+            entries.append((match.start(), label))
+            covered_spans.append(match.span())
+
+        if "/" in line:
+            for match in METER_RE.finditer(line):
+                if any(start <= match.start() < end for start, end in covered_spans):
+                    continue
+                distance = float(match.group(1).replace(",", "."))
+                entries.append(
+                    (match.start(), f"{distance:g}".replace(".", ","))
+                )
+
+    return " + ".join(label for _position, label in sorted(entries)) or None
+
+
 def _interval_split_label(plan: str | None) -> str | None:
     if not plan:
         return None
@@ -295,7 +345,7 @@ def _interval_split_label(plan: str | None) -> str | None:
     if time_labels:
         return " + ".join(time_labels)
 
-    return _distance_specs_label(parse_interval_specs(plan))
+    return _interval_plan_label(plan)
 
 
 def _easy_hint(plan: str | None, label: str) -> float | None:
