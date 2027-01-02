@@ -77,7 +77,7 @@ Validation covers Excel parsing, plan detection, and Garmin results:
 - All column D cells are classified (`result`, `alternative`, `note`, `empty`).
 - Race alternatives such as `Wenn Dortmund` are resolved using matching Garmin activities.
 - Clearly inferred one-day shifts are referenced on the planned day; Garmin results stay on the actual activity day.
-- The test suite contains 145 unit tests.
+- The test suite contains 149 unit tests.
 - `fill` has been validated with local Excel files and real Garmin data.
 
 ## Installation
@@ -296,6 +296,7 @@ If the `quotes` list is empty or has no valid entries, no quote is displayed. To
 - If warm-up, intervals, cool-down, and special efforts are recorded in one Garmin activity, the sections are separated using lap order.
 - Nested and variable interval repetitions (for example, `2x5x80m` and `2x4-5x300m`) are used when estimating planned distance and matching Garmin laps.
 - Recognized competitions are named in column C and formatted as race results in column D; inferred half-marathons require a race-distance activity and a same-name warm-up.
+- `Semi?` denotes optional non-running cross-training; it is accepted without a plan-deviation marker whether or not a race is matched, and the note remains if no activity is recorded.
 - Cycling activities do not show meaningless lap pace.
 - Orange placeholder fonts in result cells are normalized to black for selected rows.
 - Race results add distance, time, pace, and heart rate to the planned race name.

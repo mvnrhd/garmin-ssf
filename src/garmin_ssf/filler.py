@@ -7,6 +7,7 @@ from datetime import date
 from .activity_mapper import (
     HALF_MARATHON_RACE_REASON,
     find_shifted_workout_rows,
+    is_optional_semi_note,
     match_plan_rows,
 )
 from .branch_resolution import (
@@ -507,6 +508,8 @@ def build_fill_plan(
 
             match = matches.get(row.row)
             if match is None or match.activity is None:
+                if is_optional_semi_note(row.result) and not clear_note:
+                    continue
                 empty_result = (
                     _shift_note_change(row, shift_notes[row.row])
                     if row.row in shift_notes and not note
@@ -527,6 +530,9 @@ def build_fill_plan(
                 laps_by_id=laps_by_id,
                 notes=note,
                 resolve_branch=True,
+                allow_optional_cross_training=is_optional_semi_note(
+                    row.result
+                ),
             )
             bold_ranges = _result_bold_ranges(result_row, proposed_result)
             italic_ranges = _result_italic_ranges(proposed_result)
@@ -606,6 +612,8 @@ def build_fill_plan(
                 planned_km=extract_planned_km(transferred_plan),
             )
         if match is None or match.activity is None:
+            if is_optional_semi_note(row.result) and not clear_note:
+                continue
             empty_result = (
                 _shift_note_change(row, shift_notes[row.row])
                 if row.row in shift_notes and not note
@@ -645,6 +653,7 @@ def build_fill_plan(
             laps=_laps_for(match, laps_by_id),
             laps_by_id=laps_by_id,
             notes=result_notes,
+            allow_optional_cross_training=is_optional_semi_note(row.result),
         )
         bold_ranges = _result_bold_ranges(result_row, proposed_result)
         italic_ranges = _result_italic_ranges(proposed_result)

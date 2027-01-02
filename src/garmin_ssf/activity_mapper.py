@@ -16,6 +16,15 @@ HALF_MARATHON_RACE_REASON = "race-distance:half-marathon"
 HALF_MARATHON_DISTANCE_RANGE_KM = (20.0, 22.5)
 WARMUP_DISTANCE_RANGE_KM = (1.5, 5.0)
 HALF_MARATHON_PLAN_RE = re.compile(r"\b(?:hm|halbmarathon)\b", re.IGNORECASE)
+SEMI_OPTIONAL_NOTE_RE = re.compile(r"^\s*semi\s*\?\s*$", re.IGNORECASE)
+
+
+def is_optional_semi_note(value: str | None) -> bool:
+    return bool(value and SEMI_OPTIONAL_NOTE_RE.fullmatch(value))
+
+
+def is_optional_semi_activity(activity: GarminActivity) -> bool:
+    return activity_family(activity) not in RUN_TYPES
 
 
 def is_indoor_bike(activity: GarminActivity) -> bool:
@@ -263,6 +272,7 @@ def find_shifted_workout_rows(
             source_match is None
             or source.branch_group is not None
             or source.manual_note
+            or is_optional_semi_note(source.result)
             or not (source.plan or "").strip()
             or not (
                 set(source.workout_types)

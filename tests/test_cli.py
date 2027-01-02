@@ -327,6 +327,26 @@ class FillDataTests(unittest.TestCase):
         self.assertEqual(notes, {8: "krank"})
         prompt.assert_called_once()
 
+    def test_fill_does_not_prompt_for_optional_semi_without_activity(self):
+        row = SimpleNamespace(
+            row=8,
+            date=datetime(2026, 5, 18),
+            plan="10km DL",
+            workout_types=[WorkoutType.EASY_RUN],
+            manual_note=None,
+            result="Semi?",
+        )
+        fill_plan = SimpleNamespace(
+            matches={8: SimpleNamespace(activity=None)}
+        )
+        args = SimpleNamespace(no_note_prompt=False)
+
+        with patch("builtins.input") as prompt:
+            notes = cli._collect_activity_notes([row], fill_plan, args)
+
+        self.assertEqual(notes, {})
+        prompt.assert_not_called()
+
     def test_fill_data_is_fetched_fresh_from_garmin(self):
         plan = SimpleNamespace(rows=[])
         args = SimpleNamespace(tokenstore=None, email=None)

@@ -42,6 +42,7 @@ class CellClassifierTests(unittest.TestCase):
             classify_cell("kann irgendwo auf der Straße gemacht werden")[0],
             ContentKind.NOTE,
         )
+        self.assertEqual(classify_cell("Semi?")[0], ContentKind.NOTE)
         self.assertEqual(classify_cell("Pfingstsonntag")[0], ContentKind.NOTE)
         self.assertEqual(classify_cell("1. Gruppentraining")[0], ContentKind.NOTE)
         self.assertEqual(classify_cell("irgendwas Unbekanntes")[0], ContentKind.UNKNOWN)

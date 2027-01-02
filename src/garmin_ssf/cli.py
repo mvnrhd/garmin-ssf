@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 from getpass import getpass
 from pathlib import Path
 
-from .activity_mapper import match_plan_rows
+from .activity_mapper import is_optional_semi_note, match_plan_rows
 from .branch_resolution import NO_RACE_SCENARIO, RACE_SCENARIO
 from .config import DEFAULT_SHEET
 from .excel_writer import (
@@ -370,6 +370,8 @@ def _collect_activity_notes(rows, fill_plan, args) -> dict[int, str | None]:
     for row in rows:
         match = fill_plan.matches.get(row.row)
         if match is None or match.activity is None:
+            if is_optional_semi_note(row.result):
+                continue
             has_planned_workout = (
                 (
                     bool((row.plan or "").strip())

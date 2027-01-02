@@ -52,6 +52,8 @@ ALTERNATIVE_RE = re.compile(
 
 NOTE_RE = re.compile(
     r"(?:"
+    r"^\s*semi\s*\?\s*$"
+    r"|"
     r"\bgym\b"
     r"|\bstabi\b"
     r"|\bkraft\b"
