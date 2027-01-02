@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/mvnrhd/garmin-ssf/compare/v0.2.0...v0.3.0) (2027-01-02)
+
+
+### Features
+
+* **fill:** allow optional semi workouts ([#27](https://github.com/mvnrhd/garmin-ssf/issues/27)) ([dd7a939](https://github.com/mvnrhd/garmin-ssf/commit/dd7a9399ed7f169a08337130355141e750c393736bce08d5698bee3520ae9c2b))
+
+
+### Bug Fixes
+
+* **intervals:** parse nested repeat counts ([#26](https://github.com/mvnrhd/garmin-ssf/issues/26)) ([70adf45](https://github.com/mvnrhd/garmin-ssf/commit/70adf45be619185335d6651f191c99f560b7e9e4b2fd5201ea9e967612507d37))
+
 ## [0.2.0](https://github.com/mvnrhd/garmin-ssf/compare/v0.1.2...v0.2.0) (2026-12-28)
 
 
